@@ -2,7 +2,7 @@
 
 Conseiller en investissement automatisé (web app **Streamlit**) : chaque client reçoit un portefeuille d'ETF adapté à son profil de risque, son horizon, sa monnaie de référence et ses contraintes. Un même moteur sert des clients très différents, et l'app réagit en direct quand on modifie une contrainte ou une view.
 
-> **Statut : squelette.** L'arborescence, la documentation et les signatures du moteur sont en place, mais aucune logique quantitative n'est encore codée. Plusieurs choix de design restent ouverts (section [Décisions de design](#décisions-de-design)). Dernière mise à jour du README : 2026-11-17.
+> **Statut : squelette.** L'arborescence, la documentation, les signatures du moteur et les données brutes (voir [Données](#données)) sont en place, mais aucune logique quantitative n'est encore codée. Plusieurs choix de design restent ouverts (section [Décisions de design](#décisions-de-design)). Dernière mise à jour du README : 2026-11-18.
 
 ## Contexte
 
@@ -24,7 +24,7 @@ Deux couches, et une seule source de risque : la covariance.
 Les views ne peuvent jamais éloigner le portefeuille trop loin de sa SAA : l'écart est borné par un **budget de tracking error** propre au profil.
 
 ```
-prix ETF → rendements dans la monnaie du client → Σ̂, μ̂
+indices Datastream → rendements dans la monnaie du client → Σ̂, μ̂
         → profil (budgets de risque, vol cible, bornes, TE*)
         → SAA risquée x_RB → mélange avec le cash → SAA x0
         → prior μ̃ → views → posterior μ̄
@@ -69,9 +69,10 @@ qarm-robo-advisor/
 │   ├── optimization.py     # MV sous contraintes (+ contrainte de TE)
 │   ├── risk.py             # contributions au risque, stress tests, VaR/ES
 │   └── backtest.py         # fenêtre glissante, turnover, coûts
-├── data/                   # prix ETF pré-téléchargés (CSV)
+├── data/
+│   └── raw/                # données brutes : datastream.xlsx, SARON (BNS), EURIBOR (BCE)
 ├── scripts/
-│   └── download_data.py    # téléchargement yfinance → data/ (une fois, hors app)
+│   └── download_rates.py   # télécharge SARON et EURIBOR → data/raw/ (une fois, hors app)
 ├── notebooks/              # exploration et graphiques pendant le dev
 ├── tests/                  # tests des invariants (pytest)
 ├── docs/
@@ -85,12 +86,12 @@ qarm-robo-advisor/
 Règles d'architecture :
 - `src/` est un **moteur pur** (numpy, pandas, scipy, cvxpy), avec des fonctions testables dont la docstring donne la formule et le cours (ex. « LN5 — risk contributions ») ;
 - `pages/` ne fait que de l'interface : lire les entrées, appeler `src/`, afficher ;
-- les données sont téléchargées **une seule fois** par `scripts/download_data.py` puis lues en CSV : l'app n'appelle jamais yfinance en direct ;
+- les données brutes sont dans `data/raw/` (Datastream, plus SARON et EURIBOR téléchargés **une seule fois** par `scripts/download_rates.py`) : l'app ne se connecte jamais à internet ;
 - seules les entrées utilisateur vont dans `st.session_state`, tout le reste est recalculé (avec `st.cache_data`).
 
 ## Installation et lancement
 
-Version de Python testée : 3.13 (installation de `requirements.txt` et lancement de l'app vérifiés).
+Version de Python testée : 3.13 (installation de `requirements.txt` et lancement de l'app vérifiés). Quand un `git pull` modifie `requirements.txt`, relancer `pip install -r requirements.txt`.
 
 ```bash
 python3 -m venv .venv
@@ -151,13 +152,58 @@ Règles :
 - `git pull` avant de commencer, et avant chaque `git push` ;
 - on se répartit le travail **par fichier** (`data.py`, `saa.py`…) : deux personnes ne modifient pas le même fichier en même temps ;
 - en cas de conflit au `git pull`, on s'arrête et on demande de l'aide, et on ne fait **jamais** `git push --force` ;
-- les CSV de `data/` sont commités (le site déployé en a besoin) ; `.venv/` ne l'est jamais (déjà dans `.gitignore`), pas plus qu'un mot de passe ou une clé.
+- les fichiers de `data/raw/` sont commités (le site déployé en a besoin) ; `.venv/` ne l'est jamais (déjà dans `.gitignore`), pas plus qu'un mot de passe ou une clé.
 
 ## Données
 
-- Uniquement des **ETF**, rendements **mensuels** sur 15 à 20 ans, téléchargés avec `yfinance` puis stockés en CSV dans `data/`.
-- **Deux univers** : un univers d'estimation (ETF US à long historique, convertis dans la monnaie du client, plus les actifs locaux) pour Σ̂, la SAA, Black-Litterman et le backtest, et un univers d'implémentation (l'ETF équivalent coté dans la monnaie du client) affiché comme « véhicule d'investissement ».
-- **Cash** : rendement constant (taux court de la monnaie), volatilité nulle, hors de la matrice de covariance.
+Les données brutes sont dans `data/raw/` et **commitées** (le site déployé en a besoin) : l'app lit ces fichiers et ne se connecte jamais à internet. Les séries viennent de **Datastream** (indices, change, T-bill US), de la **BNS** (SARON) et de la **BCE** (EURIBOR). Il n'y a plus de yfinance dans le projet.
+
+| Fichier | Contenu | Source | Période |
+|---|---|---|---|
+| `datastream.xlsx` | 6 feuilles : indices actions, obligations et immobilier, matières premières, or, change, T-bill US (détail plus bas) | Datastream, export manuel | selon la série, jusqu'au 2026-11-17 |
+| `snb_money_market_monthly.csv` | taux monétaires mensuels : SARON, plus EURIBOR, SOFR, €STR, SONIA, TONA | BNS, cube `zimoma` | SARON de 1999-06 à 2026-10 |
+| `snb_saron_daily.csv` | SARON quotidien et taux directeur de la BNS | BNS, cube `snbgwdzid` | SARON de 2009-08 à 2026-11-13 |
+| `ecb_euribor_{1m,3m,6m,12m}_monthly.csv` | EURIBOR, moyenne mensuelle des fixings quotidiens | BCE, dataflow `FM` | 1994-01 à 2026-10 |
+
+`scripts/download_rates.py` télécharge les fichiers de la BNS et de la BCE et les écrit **tels quels** : rien n'est nettoyé dans le script. On ne le relance que pour rafraîchir les taux. Le classeur Datastream ne se télécharge pas par script. La BCE ne publie pas d'EURIBOR quotidien.
+
+Contenu de `datastream.xlsx` : niveaux **quotidiens** de séries *total return* (dividendes et coupons réinvestis), sauf mention contraire. Les **tickers Datastream** sont dans la formule `DSGRID` de la case A1 de chaque feuille (le type de donnée demandé est `RI`, return index, sur `Sheet1` et `Sheet2`).
+
+| Feuille | Séries (ticker Datastream) | Début |
+|---|---|---|
+| `Sheet1` | 10 secteurs S&P 500 (`SP5EENE` énergie, `SP5EMAT` matériaux, `SP5EIND` industrie, `SP5ECOD` consommation discrétionnaire, `SP5ECST` consommation de base, `SP5EHCR` santé, `SP5EFIN` finance, `SP5EINT` technologie, `SP5ETEL` communication, `SP5EUTL` services publics), immobilier S&P 500 (`SP5ER11`, depuis 2001-10), Russell 2000 (`FRUSS2L`), MSCI Europe (`MSEROP$`), Japon (`MSJPAN$`), émergents (`MSEMKF$`), Suisse (`MSSWITL`), ACWI (`MSACWF$`) | 1989-09 |
+| `Sheet2` | FTSE USBIG Corporate (`FTCRPII`), FTSE High Yield (`FTHYMKT`, 1989-01), emprunts d'État DS à 1-3 ans, 7-10 ans et plus de 10 ans pour la Suisse (`ASWGVG1`, `ASWGVG4`, `ASWGVG5`), la zone euro (`AEMGVG1`, `AEMGVG4`, `AEMGVG5`, depuis 1999-01) et les États-Unis (`AUSGVG1`, `AUSGVG4`, `AUSGVG5`), FTSE EPRA Nareit Developed (`FEGLOB$`, 1989-12) | 1980-01 |
+| `Sheet4` | S&P GSCI Commodity (`GSCITOT`) | 1969-12 |
+| `Sheet3` | Or, Gold Bullion LBM en $ par once (`GOLDBLN`) | 1968-01 |
+| `Sheet6` | Change (WMR) : `SWISSF$` (francs suisses pour 1 USD) et `USEURSP` (USD pour 1 euro) | 1993-12 |
+| `Sheet7` | T-bill US à 3 mois (`USGBILL3`), mensuel, en % | 1972-01 |
+
+**Monnaie des données brutes** (lue dans les tickers, puis vérifiée dans les données) :
+
+| Monnaie | Séries |
+|---|---|
+| **USD** | secteurs S&P 500, Russell 2000, MSCI Europe, Japon, émergents et ACWI, FTSE USBIG Corporate et High Yield, emprunts d'État US, FTSE EPRA Nareit Developed, S&P GSCI, or, T-bill US 3 mois |
+| **CHF** | MSCI Suisse (`MSSWITL`, version en monnaie locale), emprunts d'État suisses (`ASWGVG`), SARON (BNS) |
+| **EUR** | emprunts d'État de la zone euro (`AEMGVG`), EURIBOR (BCE) |
+| **Change** | `SWISSF$` : CHF pour 1 USD ; `USEURSP` : USD pour 1 EUR |
+
+Les données brutes restent dans leur monnaie d'origine : la conversion vers la monnaie du client se fera dans `src/data.py` (pas encore codé). Les taux (SARON, EURIBOR, T-bill) sont des taux annuels en %.
+
+Points d'attention pour le nettoyage (`src/data.py`) :
+- les séries sont quotidiennes : on garde le dernier niveau de chaque mois pour passer en mensuel ;
+- les valeurs manquantes sont écrites « NA » (du texte) ; la cellule A1 de chaque feuille affiche « Retrieving... » (c'est la formule `DSGRID`, pas une donnée) ;
+- `Sheet2` contient une colonne `#ERROR` (code Datastream invalide) et la série EPRA Nareit en double : on ignore les deux ;
+- `Sheet3` : la première valeur de l'or (35,16 le 1968-01-03) a été enregistrée comme une date par Excel, à corriger à la lecture ;
+- `Sheet7` : la dernière valeur est datée 2026-11-30, donc le mois en cours : à traiter comme provisoire ;
+- **sens du change**, vérifié sur des dates connues : « SWISS FRANC TO US $ » donne des CHF pour 1 USD, et « US $ TO EURO » des USD pour 1 EUR (à inverser pour avoir le prix d'1 USD en euros) ;
+- **conversion de monnaie** (la monnaie de chaque série est donnée dans le tableau ci-dessus ; elle a été vérifiée avec le choc de la BNS du 2015-01-15 et la corrélation des rendements mensuels avec le change). Pour un client CHF, les séries en USD passent par le change USD/CHF, celles en CHF restent telles quelles, et celles en EUR par le change croisé (USD par EUR × CHF par USD) ;
+- le SARON est négatif de 2015 à 2022 (minimum −0,79 %) : c'est normal. Le SARON mensuel de la BNS et la moyenne des SARON quotidiens diffèrent de 0,03 point en moyenne (jusqu'à 0,5) : la convention du mensuel (fin de mois ou moyenne) est à vérifier ;
+- avant 1999 (lancement de l'EURIBOR), la série de la BCE est une reconstitution (zone euro à composition changeante).
+
+Principes :
+- **Rendements mensuels** sur 15 à 20 ans, calculés à partir des niveaux des indices.
+- **Deux univers** : un univers d'estimation (les séries Datastream, converties dans la monnaie du client, plus les actifs locaux) pour Σ̂, la SAA, Black-Litterman et le backtest, et un univers d'implémentation (l'ETF équivalent coté dans la monnaie du client) affiché comme « véhicule d'investissement ». Le choix des séries retenues et des ETF véhicules reste ouvert (décisions n° 3 et 6).
+- **Cash** : rendement constant (taux court de la monnaie), volatilité nulle, hors de la matrice de covariance. Les données sont là pour les trois monnaies (SARON pour le CHF, EURIBOR pour l'EUR, T-bill US 3 mois pour l'USD) ; l'échéance de chacun reste à choisir (décision n° 7).
 - Le fichier StockTwits du professeur (`../../Class /sentratio_and_price_st.csv`) est quotidien, va de 2011 à mars 2020 et porte surtout sur des actions (AAPL, TSLA…), avec seulement SPY, QQQ, IWM, GLD, UVXY et JNUG comme ETF. Il ne sert pas à l'univers, au mieux au bonus sentiment (LN7).
 
 ## Lien avec le cours
@@ -179,7 +225,7 @@ Le matériel du cours (slides et labs) est dans `../../Class /`, hors du dépôt
 Ordre de développement prévu :
 
 - [x] 0. Squelette du dépôt : arborescence, docs, signatures des modules, pages vides, tests en attente
-- [ ] 1. Données : script de téléchargement, univers ETF, conversion de devise, cash, Σ̂ (CHF uniquement au départ)
+- [ ] 1. Données : données brutes récupérées (Datastream, SARON, EURIBOR) ; reste le nettoyage, l'univers, la conversion de devise, le cash et Σ̂ (CHF uniquement au départ)
 - [ ] 2. SAA par risk budgeting sous contraintes, avec vol cible
 - [ ] 3. Black-Litterman : views, curseur de confiance, budget de TE
 - [ ] 4. Alertes et décomposition du risque
@@ -197,11 +243,11 @@ Source de vérité détaillée : section « Décisions ouvertes » de [`docs/PRO
 |---|---|---|---|
 | 1 | Budget de TE et τ : TE comme contrainte de l'optimisation finale (option A, recommandée) ou Ω indépendant de τ avec calibrage de τ (option B). Avec la formule de confiance actuelle, τ s'annule dans le posterior | Ouverte | — |
 | 2 | Calibrage des budgets de risque par classe : la vol cible d'un profil agressif risque d'être inatteignable si on met trop de budget en actions | Ouverte | — |
-| 3 | Granularité de l'univers actions : régions, ou secteurs US plus autres régions (éviter de mélanger US, secteurs US et small caps, Σ quasi singulière) | Ouverte | — |
+| 3 | Granularité de l'univers actions : régions, ou secteurs US plus autres régions (éviter de mélanger US, secteurs US et small caps, Σ quasi singulière). Le jeu de données contient les deux découpages : secteurs S&P 500, Russell 2000 et régions MSCI | Ouverte | — |
 | 4 | Sharpe du prior : Sharpe historique de la SAA (proposé) ou valeur fixée comme dans l'Example 4 du LN4 | Ouverte | — |
 | 5 | Rendement attendu pour la probabilité de perte et la VaR : μ̄ posterior, μ̂ historique ou autre | Ouverte | — |
-| 6 | Liste définitive des ETF, et vérification des historiques SIX et Xetra sur yfinance | Ouverte | — |
-| 7 | Taux court du cash par monnaie (CHF : SARON, portail de données de la BNS) | Ouverte | — |
+| 6 | Liste définitive de l'univers : quelles séries Datastream retenir, et quel ETF (SIX, Xetra) sert de véhicule d'implémentation pour chacune | Partiellement répondue | Les séries d'estimation sont des indices Datastream (liste dans [Données](#données)). Reste le choix des séries et des ETF véhicules, et la vérification de leurs historiques |
+| 7 | Taux court du cash par monnaie | Partiellement répondue | Données récupérées : SARON (CHF), EURIBOR 1M, 3M, 6M et 12M (EUR), T-bill US 3 mois (USD). Reste à choisir l'échéance de chaque taux |
 | 8 | Calibrage de Q et de la confiance des views momentum | Ouverte | — |
 | 9 | Langue de l'interface : français ou anglais | Ouverte | — |
 | 10 | Données StockTwits du professeur : couvrent-elles des ETF ? (bonus LN7 uniquement) | Partiellement répondue | Le CSV ne contient que 6 ETF sur 19 tickers, voir [Données](#données) ; reste à demander au professeur s'il existe d'autres données |
@@ -217,24 +263,27 @@ Questions de structure soulevées à la création du squelette :
 | Date | Décision |
 |---|---|
 | 2026-11-17 | Ajout de `src/profile.py` : questionnaire, profil et horizon → budgets de risque, vol cible, bornes, TE*, budgets par ETF et alertes 1 et 2 |
-| 2026-11-17 | Ajout de `scripts/download_data.py` : seul endroit qui appelle yfinance, il remplit `data/` |
+| 2026-11-17 | Ajout de `scripts/download_data.py` : seul endroit qui appelle yfinance, il remplit `data/` (remplacé le 2026-11-18, voir plus bas) |
 | 2026-11-17 | Dépôt GitHub **privé** `qarm-robo-advisor`. Workflow git simple : travail sur `main`, `git pull` avant de commencer et avant de pousser, petits commits, une personne par fichier à la fois (voir [Travailler au quotidien](#travailler-au-quotidien-git)) |
+| 2026-11-18 | Source des données : **Datastream** (indices total return, change, T-bill US) à la place de yfinance. `yfinance` est retiré de `requirements.txt`, `openpyxl` ajouté pour lire le classeur, `scripts/download_data.py` supprimé |
+| 2026-11-18 | Ajout de `scripts/download_rates.py` : SARON (BNS) et EURIBOR (BCE), écrits tels quels dans `data/raw/`. Le classeur Datastream, nommé `abc` au départ, devient `data/raw/datastream.xlsx` |
+| 2026-11-18 | Le classeur Datastream est gardé **tel quel**, sans ré-export : MSCI Suisse reste en CHF (version locale `MSSWITL`) et il n'y a pas d'obligations internationales (WGBI) |
 
 ### Décisions déjà fixées par le cadrage
 
 - Produit : robo-advisor **ETF uniquement**, SAA par risk budgeting puis TAA par Black-Litterman, avec la SAA comme prior.
 - Rendements **mensuels**, annualisation μ × 12, Σ × 12, σ × √12.
 - Cash : rendement constant, volatilité nulle, **hors de Σ̂**.
-- Deux univers : estimation (ETF US, convertis) et implémentation (ETF coté dans la monnaie du client).
+- Deux univers : estimation (séries Datastream, converties dans la monnaie du client) et implémentation (ETF coté dans la monnaie du client).
 - On **retire** les ETF exclus de l'univers (poids forcé à 0 incompatible avec la barrière logarithmique), puis on renormalise les budgets.
 - Σ̂ par shrinkage Ledoit-Wolf, cible constant correlation, et on utilise Σ (pas Σ̄) pour la ré-optimisation.
 - Développement en **CHF uniquement** au départ.
-- Données en CSV pré-téléchargés, aucun appel yfinance au runtime. Graphiques en **plotly**.
+- Données brutes pré-téléchargées et commitées dans `data/raw/` (Datastream, BNS, BCE), aucun appel réseau au runtime. Graphiques en **plotly**.
 
 ### Choix provisoires du squelette (à confirmer)
 
 - Langue de l'interface en français et README en français, en attendant la décision n° 9.
-- Poids et rendements attendus sous forme de `pd.Series`, Σ sous forme de `pd.DataFrame`, indexés par nom d'ETF.
+- Poids et rendements attendus sous forme de `pd.Series`, Σ sous forme de `pd.DataFrame`, indexés par nom d'actif.
 - Primitives de risque (σ, contributions au risque) dans `risk.py`, importées par `saa.py` et `optimization.py`.
 - Chaque test d'invariant de `docs/METHODOLOGY.md` existe sous forme de test ignoré, à activer module par module.
 
@@ -242,6 +291,7 @@ Questions de structure soulevées à la création du squelette :
 
 - Seules les **views momentum** peuvent être backtestées : le client ne détenait pas ses views dans le passé. À dire explicitement en présentation.
 - Le risk budgeting met beaucoup de capital dans les actifs peu volatils (voir décision n° 2).
+- L'estimation se fait sur des **indices** total return, pas sur les ETF : les frais de gestion, l'écart de réplication et les coûts de transaction ne sont pas dans les rendements historiques. À dire en présentation.
 
 ## Équipe
 

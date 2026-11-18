@@ -9,8 +9,8 @@ scipy
 cvxpy
 PyPortfolioOpt   # Ledoit-Wolf shrinkage (constant correlation), see docs/METHODOLOGY.md section 0
 
-# Data download (one-off script, never called by the app at runtime)
-yfinance
+# Raw data: reading the Datastream workbook (data/raw/datastream.xlsx)
+openpyxl
 
 # Tests
 pytest

@@ -8,7 +8,7 @@ Rules (see the README, "Règles d'architecture"):
 
 Data conventions (provisional, to confirm when the first module is implemented):
 - Weights ``x`` and expected returns (``mu_hat``, ``mu_implied``, ``mu_bar``) are
-  ``pd.Series`` indexed by ETF name.
-- ``Sigma`` is a ``pd.DataFrame`` indexed and labelled by ETF name.
+  ``pd.Series`` indexed by asset name.
+- ``Sigma`` is a ``pd.DataFrame`` indexed and labelled by asset name.
 - ``x`` holds the risky weights only; cash is ``1 - x.sum()`` and stays out of ``Sigma``.
 """

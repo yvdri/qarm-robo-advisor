@@ -9,7 +9,7 @@ Notations : $n$ ETF risqués ; $x$ désigne les poids des actifs risqués, le ca
 ## 0. Données → $\hat\Sigma$, $\hat\mu$ (LN3) — `src/data.py`
 
 - **Rendements** : $R_{i,t} = \frac{P_{i,t}}{P_{i,t-1}} - 1$ (mensuels).
-- **Conversion de devise** (ETF en USD, client en CHF) : $r^{CHF}_{i,t} = (1 + r^{USD}_{i,t})(1 + r^{USD/CHF}_t) - 1$, où $r^{USD/CHF}_t$ est la variation du prix d'**1 USD exprimé en CHF**. Vérifier le sens de la paire yfinance : une inversion est l'erreur classique.
+- **Conversion de devise** (série en USD, client en CHF) : $r^{CHF}_{i,t} = (1 + r^{USD}_{i,t})(1 + r^{USD/CHF}_t) - 1$, où $r^{USD/CHF}_t$ est la variation du prix d'**1 USD exprimé en CHF**. Vérifier le sens des séries de change Datastream : « SWISS FRANC TO US $ » est déjà en CHF pour 1 USD, mais « US $ TO EURO » est en USD pour 1 EUR et doit être inversée. Une inversion est l'erreur classique.
 - **Rendement attendu historique** : $\hat\mu_i = 12 \cdot \frac{1}{T}\sum_t R_{i,t}$. Sert uniquement au Sharpe du prior, au momentum et éventuellement à la probabilité de perte (décision ouverte).
 - **Covariance d'échantillon** : $S = \frac{12}{T-1}\sum_t (R_t - \bar R)(R_t - \bar R)^\top$.
 - **Shrinkage Ledoit-Wolf, cible constant correlation** (LN3) : $F_{ii} = \sigma_i^2$, $F_{ij} = \bar\rho\,\sigma_i\sigma_j$, puis $\hat\Sigma = \delta F + (1 - \delta)S$.

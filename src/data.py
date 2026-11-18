@@ -1,17 +1,20 @@
-"""Data layer: prices -> monthly returns in the client's currency -> Sigma_hat, mu_hat.
+"""Data layer: index levels -> monthly returns in the client's currency -> Sigma_hat, mu_hat.
 
 Role
 ----
-Load the pre-downloaded ETF prices (CSV in ``data/``), build the estimation and
-implementation universes, convert returns into the client's currency and estimate
-the moments every other module relies on. This module never calls yfinance: the
-download is done once, offline, by ``scripts/download_data.py`` and stored as CSV.
+Load the raw files of ``data/raw/`` (Datastream workbook for the total-return indices, FX
+and US T-bill; SARON and EURIBOR CSV from ``scripts/download_rates.py``), build the
+estimation and implementation universes, convert returns into the client's currency and
+estimate the moments every other module relies on. This module never goes online: the
+raw files are committed (see the README, "Données"). Datastream levels are daily and
+contain text "NA" cells, an error column and a duplicated column: clean them here.
 
 Formulas (docs/METHODOLOGY.md section 0, course LN3)
 ----------------------------------------------------
 - R_{i,t} = P_{i,t} / P_{i,t-1} - 1                         (monthly simple returns)
 - r^CHF_{i,t} = (1 + r^USD_{i,t}) * (1 + r^USDCHF_t) - 1    (r^USDCHF = monthly change of the
-  CHF price of 1 USD; check the direction of the yfinance pair, inversion is the classic bug)
+  CHF price of 1 USD; direction of the Datastream series: "SWISS FRANC TO US $" is CHF per
+  USD, "US $ TO EURO" is USD per EUR, so it must be inverted; inversion is the classic bug)
 - mu_hat_i = 12 * (1/T) * sum_t R_{i,t}
 - S = 12 / (T - 1) * sum_t (R_t - Rbar)(R_t - Rbar)^T
 - Sigma_hat = delta * F + (1 - delta) * S, with F_ii = sigma_i^2 and
@@ -20,8 +23,8 @@ Formulas (docs/METHODOLOGY.md section 0, course LN3)
 Cash is kept OUT of Sigma_hat (constant return, zero volatility), otherwise Sigma_hat
 would be singular.
 
-Open decisions (docs/PROJECT_BRIEF.md): n.3 equity granularity, n.6 final ETF list and
-SIX/Xetra histories, n.7 short rate per currency.
+Open decisions (docs/PROJECT_BRIEF.md): n.3 equity granularity, n.6 final universe (which
+Datastream series, which ETF vehicle for each), n.7 short rate per currency (tenor).
 """
 
 from __future__ import annotations
@@ -33,7 +36,7 @@ import pandas as pd
 
 
 def load_prices(path: str | Path) -> pd.DataFrame:
-    """Load a CSV of prices (dates as index, one column per ETF) from ``data/``."""
+    """Load total-return index levels (dates as index, one column per series) from ``data/raw/``."""
     raise NotImplementedError
 
 
@@ -55,12 +58,12 @@ def convert_returns_to_currency(
 
 
 def get_universe(currency: str, exclusions: Sequence[str] = ()) -> pd.DataFrame:
-    """Return the ETF universe metadata for a client currency.
+    """Return the universe metadata for a client currency.
 
-    One row per ETF: estimation ticker (long-history US ETF), implementation ticker
-    (equivalent listed in the client currency, shown as "investment vehicle"), asset
-    class and attributes (region, sector, size) used for exclusions. Excluded ETFs are
-    removed from the universe (budgets are renormalised downstream), never kept at 0.
+    One row per asset: estimation series (Datastream total-return index), implementation
+    ETF (listed in the client currency, shown as "investment vehicle"), asset class and
+    attributes (region, sector, size) used for exclusions. Excluded assets are removed
+    from the universe (budgets are renormalised downstream), never kept at 0.
     """
     raise NotImplementedError
 

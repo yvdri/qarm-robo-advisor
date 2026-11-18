@@ -28,11 +28,11 @@ Le capital disponible n'est pas demandé : il ne joue aucun rôle dans l'optimis
 3. La volatilité ex-ante du portefeuille final dépasse la vol cible.
 
 ## Univers et données
-- Uniquement des ETF, avec des rendements **mensuels** sur 15 à 20 ans, téléchargés via `yfinance` puis stockés en CSV dans `data/`.
+- Portefeuilles composés uniquement d'ETF. Les rendements sont **mensuels** sur 15 à 20 ans, calculés à partir des indices total return de **Datastream** (export manuel), avec le SARON (BNS) et l'EURIBOR (BCE) pour le cash. Tout est stocké tel quel dans `data/raw/` (voir le README, section « Données »).
 - Blocs : actions (par région), obligations (souverain court et long, corporate IG, high yield), autres (or, matières premières, REIT), actifs locaux par monnaie (CHF, EUR), cash.
 - **Cash** : rendement constant (taux court de la monnaie), volatilité nulle, **hors de la matrice de covariance** (sinon $\Sigma$ est singulière).
 - **Deux univers** :
-  - univers d'estimation : ETF US à long historique, convertis dans la monnaie du client, plus les actifs locaux. Il sert à $\Sigma$, à la SAA, à BL et au backtest ;
+  - univers d'estimation : séries Datastream à long historique, converties dans la monnaie du client, plus les actifs locaux. Il sert à $\Sigma$, à la SAA, à BL et au backtest ;
   - univers d'implémentation : l'ETF équivalent coté dans la monnaie du client (SIX, Xetra), affiché comme « véhicule d'investissement » dans la recommandation finale.
 - Option : couverture de change des obligations étrangères (rendement couvert ≈ rendement local + écart de taux).
 
@@ -73,8 +73,8 @@ Comparaisons du backtest : SAA seule, SAA + BL avec views momentum, et un benchm
 3. **Granularité de l'univers actions.** Ne pas mélanger un ETF « actions US », les secteurs US (Select Sector SPDR) et les small caps US (IWM) : ce sont trois découpages du même marché, ce qui rend $\Sigma$ quasi singulière. Choisir soit les régions, soit les secteurs US plus les autres régions.
 4. **Sharpe du prior** : Sharpe historique de la SAA (proposé), ou une valeur fixée comme dans l'Example 4 du LN4.
 5. **Méthode du rendement attendu** pour la probabilité de perte et la VaR : $\bar\mu$ (posterior), $\hat\mu$ historique, ou autre.
-6. Liste définitive des ETF, et vérification des historiques SIX et Xetra sur yfinance.
-7. Taux court du cash pour chaque monnaie (CHF : SARON, sur le portail de données de la BNS).
+6. Liste définitive de l'univers : quelles séries Datastream retenir, et quel ETF (SIX, Xetra) sert de véhicule d'implémentation pour chacune. *Partiellement répondue : les données Datastream sont récupérées.*
+7. Taux court du cash pour chaque monnaie. *Partiellement répondue : SARON, EURIBOR et T-bill US 3 mois sont récupérés, reste à choisir l'échéance.*
 8. Calibrage de $Q$ et de la confiance des views momentum.
 9. Langue de l'interface : français ou anglais.
 10. Données StockTwits du prof : demander si elles couvrent des ETF (seulement pour le bonus LN7).
