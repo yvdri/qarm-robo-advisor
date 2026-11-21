@@ -1,0 +1,38 @@
+name,ticker,index,asset_class,currency
+US Large Cap Equity,^SP500TR (Yahoo),S&P 500 Total Return,Equity,USD
+US Energy Sector,SP5EENE,S&P 500 Energy,US Sectors,USD
+US Materials Sector,SP5EMAT,S&P 500 Materials,US Sectors,USD
+US Industrials Sector,SP5EIND,S&P 500 Industrials,US Sectors,USD
+US Consumer Discretionary Sector,SP5ECOD,S&P 500 Consumer Discretionary,US Sectors,USD
+US Consumer Staples Sector,SP5ECST,S&P 500 Consumer Staples,US Sectors,USD
+US Health Care Sector,SP5EHCR,S&P 500 Health Care,US Sectors,USD
+US Financials Sector,SP5EFIN,S&P 500 Financials,US Sectors,USD
+US Information Technology Sector,SP5EINT,S&P 500 Information Technology,US Sectors,USD
+US Communication Services Sector,SP5ETEL,S&P 500 Communication Services,US Sectors,USD
+US Utilities Sector,SP5EUTL,S&P 500 Utilities,US Sectors,USD
+US Real Estate Sector,SP5ER11,S&P 500 Real Estate,US Sectors,USD
+US Small Cap Equity,FRUSS2L,Russell 2000,Equity,USD
+Europe Equity,MSEROP$,MSCI Europe (USD),Equity,USD
+Japan Equity,MSJPAN$,MSCI Japan (USD),Equity,USD
+Emerging Markets Equity,MSEMKF$,MSCI Emerging Markets (USD),Equity,USD
+Swiss Equity,MSSWITL,MSCI Switzerland (CHF),Equity,CHF
+World Equity (ACWI),MSACWF$,MSCI ACWI (USD),Equity,USD
+US IG Corporate Bonds,FTCRPII,FTSE USBIG Corporate,Credit,USD
+US High Yield Bonds,FTHYMKT,FTSE US High-Yield Market,Credit,USD
+Swiss Gov Bonds 1-3Y,ASWGVG1,Datastream Switzerland Govt 1-3Y,Government Bonds,CHF
+Swiss Gov Bonds 7-10Y,ASWGVG4,Datastream Switzerland Govt 7-10Y,Government Bonds,CHF
+Swiss Gov Bonds 10Y+,ASWGVG5,Datastream Switzerland Govt 10Y+,Government Bonds,CHF
+Euro Gov Bonds 1-3Y,AEMGVG1,Datastream EMU Govt 1-3Y,Government Bonds,EUR
+Euro Gov Bonds 7-10Y,AEMGVG4,Datastream EMU Govt 7-10Y,Government Bonds,EUR
+Euro Gov Bonds 10Y+,AEMGVG5,Datastream EMU Govt 10Y+,Government Bonds,EUR
+US Treasuries 1-3Y,AUSGVG1,Datastream US Govt 1-3Y,Government Bonds,USD
+US Treasuries 7-10Y,AUSGVG4,Datastream US Govt 7-10Y,Government Bonds,USD
+US Treasuries 10Y+,AUSGVG5,Datastream US Govt 10Y+,Government Bonds,USD
+Global Real Estate,FEGLOB$,FTSE EPRA Nareit Developed (USD),Alternatives,USD
+Gold,GOLDBLN,Gold Bullion LBM (USD/oz),Alternatives,USD
+Commodities,GSCITOT,S&P GSCI Total Return,Alternatives,USD
+CHF per USD,SWISSF$,Swiss franc per US dollar,FX,-
+USD per EUR,USEURSP,US dollar per euro,FX,-
+US T-Bill 3M Rate (%),USGBILL3,US Treasury bill 3 months,Rates,USD
+SARON Rate (%),SARON (SNB),Swiss Average Rate Overnight,Rates,CHF
+EURIBOR 3M Rate (%),EURIBOR3MD_ (ECB),"3-month EURIBOR, monthly average",Rates,EUR

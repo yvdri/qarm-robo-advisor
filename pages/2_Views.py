@@ -4,13 +4,13 @@ import streamlit as st
 
 st.set_page_config(page_title="Views", layout="wide")
 
-st.title("2 · Views de marché")
-st.write("Cette page contiendra :")
+st.title("2 · Market views")
+st.write("This page will contain:")
 st.markdown(
     """
-- la saisie de **views absolues ou relatives**, avec un **curseur de confiance** de 0 à 100 % ;
-- à défaut, des **views momentum** générées automatiquement ;
-- l'effet des views sur les rendements attendus (prior contre posterior).
+- the input of **absolute or relative views**, with a **confidence slider** from 0 to 100%;
+- otherwise, automatically generated **momentum views**;
+- the effect of the views on expected returns (prior against posterior).
 """
 )
-st.info("Squelette : aucune logique pour l'instant.")
+st.info("Skeleton: no logic yet.")

@@ -5,13 +5,13 @@ import streamlit as st
 st.set_page_config(page_title="Analyses", layout="wide")
 
 st.title("4 · Analyses")
-st.write("Cette page contiendra :")
+st.write("This page will contain:")
 st.markdown(
     """
-- les **stress tests** (crise financière de 2008, Covid de mars 2020, 2022) ;
-- la **probabilité de perte** sur l'horizon, avec VaR et ES gaussiennes ;
-- le **backtest** (fenêtre glissante de 60 mois, rebalancement trimestriel, turnover et coûts)
-  de la SAA seule, de la SAA + Black-Litterman momentum et d'un benchmark simple.
+- the **stress tests** (2008 financial crisis, Covid in March 2020, 2022);
+- the **probability of loss** over the horizon, with Gaussian VaR and ES;
+- the **backtest** (60-month rolling window, quarterly rebalancing, turnover and costs)
+  of the SAA alone, of the SAA + momentum Black-Litterman and of a simple benchmark.
 """
 )
-st.info("Squelette : aucune logique pour l'instant.")
+st.info("Skeleton: no logic yet.")
