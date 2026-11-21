@@ -6,7 +6,7 @@ Conseiller en investissement automatisé (web app **Streamlit**) : chaque client
 
 ## Contexte
 
-Projet de groupe (5 personnes) du cours **Quantitative Asset and Risk Management II** (HEC Lausanne, MScF).
+Projet de groupe (6 personnes) du cours **Quantitative Asset and Risk Management II** (HEC Lausanne, MScF).
 
 - **Livrables** : ce dépôt GitHub et la web app Streamlit déployée. Pas de rapport.
 - **Présentation** de 15 minutes : le professeur joue le client et pose ses questions en direct.
@@ -55,11 +55,14 @@ Détail complet : [`docs/PROJECT_BRIEF.md`](docs/PROJECT_BRIEF.md).
 
 ```
 qarm-robo-advisor/
-├── app.py                  # page d'accueil Streamlit
-├── pages/                  # une page par étape (interface uniquement)
-│   ├── 1_Profile.py        # questionnaire, profil, horizon, monnaie, exclusions
+├── app.py                  # point d'entrée Streamlit : thème, navigation en haut (st.navigation)
+├── ui.py                   # couleurs et style partagés par les pages (graphiques plotly)
+├── .streamlit/config.toml  # thème sombre de l'app (direction de design B)
+├── app_pages/              # une page par étape (interface uniquement)
+│   ├── 0_Home.py           # accueil
+│   ├── 1_Profile.py        # profil, monnaie, horizon
 │   ├── 2_Views.py          # saisie des views + curseurs de confiance
-│   ├── 3_Portfolio.py      # allocation, alertes, décomposition du risque
+│   ├── 3_Portfolio.py      # SAA recommandée, risque par classe, historique
 │   └── 4_Analyses.py       # stress tests, proba de perte, backtest
 ├── src/                    # le moteur, sans aucun import Streamlit
 │   ├── data.py             # chargement, conversion de devise, univers, Σ̂
@@ -94,7 +97,7 @@ qarm-robo-advisor/
 
 Règles d'architecture :
 - `src/` est un **moteur pur** (numpy, pandas, scipy, cvxpy), avec des fonctions testables dont la docstring donne la formule et le cours (ex. « LN5 — risk contributions ») ;
-- `pages/` ne fait que de l'interface : lire les entrées, appeler `src/`, afficher ;
+- `app_pages/` ne fait que de l'interface : lire les entrées, appeler `src/`, afficher ;
 - les données brutes sont dans `data/raw/` (Datastream, plus SARON et EURIBOR téléchargés **une seule fois** par `scripts/download_rates.py`), et le S&P 500 Total Return dans `data/sp500tr_yahoo.csv` (téléchargé **une seule fois** par `scripts/fetch_sp500tr.py`) : l'app ne se connecte jamais à internet ;
 - seules les entrées utilisateur vont dans `st.session_state`, tout le reste est recalculé (avec `st.cache_data`).
 
@@ -291,7 +294,7 @@ Questions de structure soulevées à la création du squelette :
 
 | Sujet | Statut | Proposition |
 |---|---|---|
-| Le menu Streamlit affiche « app » pour l'accueil (nom du fichier d'entrée) | Ouverte | Libeller l'accueil « Accueil » via `st.navigation` et `st.Page`, qui remplace la découverte automatique de `pages/` |
+| Le menu Streamlit affiche « app » pour l'accueil (nom du fichier d'entrée) | Répondue | `app.py` utilise `st.navigation` (menu en haut, page « Home ») ; les pages sont dans `app_pages/` pour que Streamlit ne les découvre plus automatiquement |
 
 ### Décisions prises en discussion
 
@@ -310,6 +313,7 @@ Questions de structure soulevées à la création du squelette :
 | 2026-11-21 | Tout le projet passe en **anglais** (code, notebooks, noms de fichiers, app) : `data/clean/monthly_returns.csv`, `02_sector_weights.ipynb`, `pages/1_Profile.py`, `pages/3_Portfolio.py`… |
 | 2026-11-21 | `data/clean/monthly_returns.csv` contient aussi le cash en CHF (SARON) et en EUR (EURIBOR 3 mois) |
 | 2026-11-21 | Suppression de `notebooks/01_eda.ipynb` et `01_eda_simple.ipynb` : l'EDA est désormais `notebooks/01_eda_by_group.ipynb` |
+| 2026-11-21 | Première version du site : `src/saa.py` (SAA de `03_saa`), pages Profile et Portfolio branchées, style sombre (direction B) dans `.streamlit/config.toml` et `ui.py`, navigation en haut ; `pages/` devient `app_pages/` |
 
 ### Décisions déjà fixées par le cadrage
 
@@ -337,4 +341,4 @@ Questions de structure soulevées à la création du squelette :
 
 ## Équipe
 
-À compléter (5 personnes).
+À compléter (6 personnes).

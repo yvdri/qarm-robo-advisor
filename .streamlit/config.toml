@@ -1,0 +1,24 @@
+# App theme: art direction "Signal" (black, white, one acid-lime accent, big rounded shapes).
+# Fonts: Space Grotesk (titles and numbers), Inter (text). The same colours are in ui.py.
+
+[theme]
+base = "dark"
+primaryColor = "#C6F35E"
+backgroundColor = "#000000"
+secondaryBackgroundColor = "#111111"
+textColor = "#FFFFFF"
+borderColor = "#222222"
+showWidgetBorder = true
+baseRadius = "large"
+buttonRadius = "full"
+font = "Inter:https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap"
+headingFont = "Space Grotesk:https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600;700&display=swap"
+codeFont = "JetBrains Mono:https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500&display=swap"
+metricValueFontSize = "2rem"
+metricValueFontWeight = 600
+redColor = "#FF6B6B"
+greenColor = "#C6F35E"
+chartCategoricalColors = ["#C6F35E", "#5AC8FA", "#A78BFA", "#FF8A4C", "#3A3A3A"]
+
+[theme.sidebar]
+backgroundColor = "#000000"

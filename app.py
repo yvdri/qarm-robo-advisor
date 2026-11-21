@@ -1,26 +1,21 @@
-"""Home page of the QARM II robo-advisor (Streamlit entry point).
+"""Entry point of the QARM II robo-advisor: page setup, shared style and top navigation.
 
-Interface only: no financial computation here (see the README, "Règles d'architecture").
+Run with:  streamlit run app.py
+Interface only: no financial computation here (that is in ``src/``).
 """
 
 import streamlit as st
 
+import ui
+
 st.set_page_config(page_title="QARM II Robo-Advisor", layout="wide")
+ui.apply_style()
 
-st.title("QARM II — ETF Robo-Advisor")
-st.write(
-    "A tailor-made ETF portfolio for each client: adapted to their profile, "
-    "horizon, currency and constraints."
-)
-
-st.subheader("How it works")
-st.markdown(
-    """
-1. **Profile**: questionnaire, risk profile, horizon, currency, limits and exclusions.
-2. **Views**: your market convictions (optional), with a confidence slider.
-3. **Portfolio**: recommended allocation, alerts, risk decomposition.
-4. **Analyses**: stress tests, probability of loss, backtest.
-"""
-)
-
-st.info("Skeleton: the app is under construction, no logic is wired in yet.")
+pages = [
+    st.Page("app_pages/0_Home.py", title="Home", default=True),
+    st.Page("app_pages/1_Profile.py", title="Profile"),
+    st.Page("app_pages/2_Views.py", title="Views"),
+    st.Page("app_pages/3_Portfolio.py", title="Portfolio"),
+    st.Page("app_pages/4_Analyses.py", title="Analyses"),
+]
+st.navigation(pages, position="top").run()

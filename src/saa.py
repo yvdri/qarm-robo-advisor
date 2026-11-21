@@ -1,86 +1,174 @@
 """Strategic asset allocation (SAA) by risk budgeting, with a target volatility.
 
-Role
-----
-Turn the covariance matrix and the risk budgets of a profile into the client's SAA
-``x0``, built from the covariance only (no return forecast). ``x0`` then plays three
-roles: long-term allocation, Black-Litterman prior and tracking-error reference.
+Same method as ``notebooks/03_saa.ipynb`` (see it for the explanations and the checks):
 
-Formulas (docs/METHODOLOGY.md section 2, courses LN5 and LN6)
---------------------------------------------------------------
-- Unbounded exact RB (LN6): y* = argmin_y sigma(y) s.t. sum_i b_i ln(y_i) >= c, y >= 0,
-  then x_RB = y* / (1' y*). Result: RC%_i(x_RB) = b_i (ERC when b_i = 1/n).
-- Bounded RB, approximate: x_RB = argmin_x sum_i (RC%_i(x) - b_i)^2 s.t. 1'x = 1, class
-  bounds and client limits. Contributions no longer match the budgets exactly: the app
-  displays target budget vs obtained budget.
-- Target volatility with cash: k = min(1, sigma_target / sigma(x_RB));
-  x0 = k * x_RB on the risky assets and 1 - k in cash.
+1. Monthly returns of the 11 lines in the client's currency (USD, CHF or EUR), without
+   currency hedging; a CHF or EUR client also holds its local 7-10Y government bonds.
+2. Four asset classes (equity, government bonds, credit, alternatives); each class is a
+   basket of lines with fixed weights (matrix A).
+3. Ledoit-Wolf covariance of the lines (constant-correlation target, LN3), then
+   Sigma_classes = A' Sigma_lines A.
+4. For each profile, the risk budgets are the risk contributions of its target portfolio,
+   and risk budgeting (LN5) gives the risky weights x_RB.
+5. Cash is added to reach the target volatility of the profile.
 
-Risk primitives (sigma, RC%) live in ``risk.py``. Per-ETF budgets b_i = B_g / n_g and the
-renormalisation after exclusions belong to the profile -> parameters step (``profile.py``).
-
-Open decision (docs/PROJECT_BRIEF.md): n.2, calibration of the class risk budgets
-(risk-budgeting over-weights low-vol assets; an aggressive target vol may be unreachable).
+All figures are annualised (mu x 12, Sigma x 12). No Streamlit import here.
 """
 
-from __future__ import annotations
+from pathlib import Path
 
-from collections.abc import Mapping
-from dataclasses import dataclass
-
+import numpy as np
 import pandas as pd
+from pypfopt.risk_models import CovarianceShrinkage
+from scipy.optimize import brentq, minimize
+
+DATA_FILE = Path(__file__).resolve().parents[1] / "data" / "clean" / "monthly_returns.csv"
+
+CURRENCIES = ["USD", "CHF", "EUR"]
+PROFILES = ["Conservative", "Balanced", "Dynamic"]
+CLASSES = ["Equity", "Gov. Bonds", "Credit", "Alternatives"]
+
+USD_LINES = ["US Large Cap Equity", "Europe Equity", "Japan Equity", "Emerging Markets Equity", "US Small Cap Equity",
+             "US Treasuries 7-10Y",
+             "US IG Corporate Bonds", "US High Yield Bonds",
+             "Gold", "Commodities", "Global Real Estate"]
+FX = {"CHF": "USD in CHF (FX return)", "EUR": "USD in EUR (FX return)"}          # change in the price of 1 USD
+LOCAL_BONDS = {"CHF": "Swiss Gov Bonds 7-10Y", "EUR": "Euro Gov Bonds 7-10Y"}   # already in the client's currency
+CASH = {"USD": "USD Cash (T-Bill)", "CHF": "CHF Cash (SARON)", "EUR": "EUR Cash (EURIBOR 3M)"}
+LOCAL_SHARE = 0.5   # share of local government bonds in the Gov. Bonds class (CHF and EUR clients)
+
+# Target portfolio of each profile, in % of the total (cash + 4 classes)
+TARGETS = pd.DataFrame(
+    [[20, 20, 30, 25, 5],
+     [10, 40, 15, 25, 10],
+     [5, 70, 5, 10, 10]],
+    index=PROFILES, columns=["Cash"] + CLASSES) / 100
+# Weights set by hand, outside the optimisation (too small for a stable risk contribution)
+FIXED = {"Conservative": {}, "Balanced": {}, "Dynamic": {"Gov. Bonds": 0.05}}
 
 
-@dataclass(frozen=True)
-class SAAResult:
-    """Output of the SAA step."""
-
-    x_rb: pd.Series  # risky-only RB weights, sum to 1
-    x0: pd.Series  # SAA risky weights after the target-vol scaling, sum to k
-    k: float  # risky factor, in (0, 1]
-    cash: float  # 1 - k
+def load_returns(path=DATA_FILE):
+    """Clean monthly returns (one row per month, one column per series)."""
+    data = pd.read_csv(path, index_col="date", parse_dates=True)
+    data.index = data.index.to_period("M")
+    return data
 
 
-def risk_budgeting_exact(Sigma: pd.DataFrame, b: pd.Series) -> pd.Series:
-    """Exact RB without bounds via the log-barrier program (LN6).
+def client_returns(data, cur):
+    """Monthly returns of the lines and of cash in the client's currency (no hedging).
 
-    y* = argmin_y sigma(y) s.t. sum_i b_i ln(y_i) >= c, y >= 0, then x_RB = y* / (1' y*).
-    Guarantees RC%_i(x_RB) = b_i.
+    r^client_t = (1 + r^USD_t)(1 + fx_t) - 1, fx_t = change in the price of 1 USD in the client's currency.
     """
-    raise NotImplementedError
+    R = data[USD_LINES]
+    if cur != "USD":
+        R = (1 + R).mul(1 + data[FX[cur]], axis=0) - 1
+        R.insert(5, LOCAL_BONDS[cur], data[LOCAL_BONDS[cur]])
+    return R, data[CASH[cur]]
 
 
-def risk_budgeting_constrained(
-    Sigma: pd.DataFrame,
-    b: pd.Series,
-    asset_class: pd.Series,
-    class_bounds: Mapping[str, tuple[float, float]],
-) -> pd.Series:
-    """Approximate RB under class bounds and client limits (LN5/LN6).
+def class_weights(lines, cur):
+    """Matrix A: weight of each line inside its class (one column per class, each sums to 1)."""
+    acwi = pd.Series({"US Large Cap Equity": 64, "Europe Equity": 15, "Japan Equity": 5, "Emerging Markets Equity": 10})
+    equity = pd.concat([0.965 * acwi / acwi.sum(), pd.Series({"US Small Cap Equity": 0.035})])
+    A = pd.DataFrame(0.0, index=lines, columns=CLASSES)
+    A.loc[equity.index, "Equity"] = equity
+    if cur == "USD":
+        A.loc["US Treasuries 7-10Y", "Gov. Bonds"] = 1.0
+    else:
+        A.loc[[LOCAL_BONDS[cur], "US Treasuries 7-10Y"], "Gov. Bonds"] = [LOCAL_SHARE, 1 - LOCAL_SHARE]
+    A.loc[["US IG Corporate Bonds", "US High Yield Bonds"], "Credit"] = [0.80, 0.20]
+    A.loc[["Gold", "Commodities", "Global Real Estate"], "Alternatives"] = [0.70, 0.15, 0.15]
+    return A
 
-    x_RB = argmin_x sum_i (RC%_i(x) - b_i)^2 s.t. 1'x = 1, x >= 0 and, for each class g,
-    lower_g <= sum_{i in g} x_i <= upper_g.
+
+def ledoit_wolf(R):
+    """Annualised Ledoit-Wolf covariance, constant-correlation target (LN3)."""
+    cs = CovarianceShrinkage(R, returns_data=True, frequency=12)
+    return cs.ledoit_wolf(shrinkage_target="constant_correlation")
+
+
+def port_vol(w, S):
+    """Portfolio volatility sqrt(w' S w); cash is not in S."""
+    return float(np.sqrt(w @ S @ w))
+
+
+def rel_rc(x, S):
+    """Relative risk contributions RC_i = x_i (S x)_i / (x' S x), they sum to 1 (LN5)."""
+    return x * (S @ x) / (x @ S @ x)
+
+
+def risk_budgeting(S, b):
+    """Risk budgeting (LN5): y* = argmin 1/2 y'Sy - sum b_i ln y_i, then x = y* / sum(y*)."""
+    S, b = np.asarray(S), np.asarray(b)
+    res = minimize(lambda y: 0.5 * y @ S @ y - b @ np.log(y), np.ones(len(b)) / len(b),
+                   jac=lambda y: S @ y - b / y, bounds=[(1e-10, None)] * len(b), tol=1e-14)
+    return res.x / res.x.sum()
+
+
+def max_drawdown(r):
+    """Largest fall from a peak of the cumulative wealth (start at 1)."""
+    wealth = (1 + r).cumprod()
+    return (wealth / np.maximum(wealth.cummax(), 1) - 1).min()
+
+
+def build_saa(cur, data=None):
+    """SAA of the three profiles for one currency.
+
+    Returns a dict of tables (rows = profiles unless stated):
+    - weights: cash + 4 classes, sums to 1;  line_weights: cash + each line;
+    - target_vol: target volatility of each profile;  class_vol: volatility of each class;
+    - risk_classes, risk_lines: relative risk contributions (cash has 0);
+    - stats: historical performance of TODAY's portfolio (not a backtest);
+    - history: monthly returns of today's portfolio (columns = profiles);
+    - line_class: asset class of each line (Series, cash included).
     """
-    raise NotImplementedError
+    data = load_returns() if data is None else data
+    R, r_cash = client_returns(data, cur)
+    A = class_weights(R.columns, cur)
+    S_lines = ledoit_wolf(R)
+    Sigma = A.T @ S_lines @ A
 
+    W, target_vol = {}, {}
+    for p in PROFILES:
+        opt = [c for c in CLASSES if TARGETS.loc[p, c] > 0 and c not in FIXED[p]]   # optimised classes
+        fixed = sum(FIXED[p].values())
+        budgets = rel_rc(TARGETS.loc[p, opt], Sigma.loc[opt, opt])     # risk budgets of the target portfolio
+        target_vol[p] = port_vol(TARGETS.loc[p, CLASSES], Sigma)        # target volatility
+        x_rb = pd.Series(risk_budgeting(Sigma.loc[opt, opt], budgets), index=opt)
 
-def apply_target_volatility(
-    x_rb: pd.Series, Sigma: pd.DataFrame, sigma_target: float
-) -> tuple[pd.Series, float]:
-    """Mix the risky RB portfolio with cash to reach the target volatility.
+        def with_k(k):   # k x_RB on the optimised classes + weights set by hand
+            w = pd.Series(0.0, index=CLASSES)
+            w[opt] = k * x_rb
+            for c, v in FIXED[p].items():
+                w[c] = v
+            return w
 
-    k = min(1, sigma_target / sigma(x_RB)); returns ``(x0, k)`` with x0 = k * x_RB and
-    cash = 1 - k. Postcondition: sigma(x0) = min(sigma_target, sigma(x_RB)).
-    """
-    raise NotImplementedError
+        if fixed == 0:
+            k = min(1.0, target_vol[p] / port_vol(with_k(1), Sigma))
+        else:
+            k = brentq(lambda k: port_vol(with_k(k), Sigma) - target_vol[p], 0, 1 - fixed)
+        W[p] = pd.concat([pd.Series({"Cash": 1 - fixed - k}), with_k(k)])
+    W = pd.DataFrame(W).T
 
+    line_w = W[CLASSES] @ A.T
+    risk_classes = pd.DataFrame({p: rel_rc(W.loc[p, CLASSES], Sigma) for p in PROFILES}).T
+    risk_lines = pd.DataFrame({p: rel_rc(line_w.loc[p], S_lines) for p in PROFILES}).T
+    line_w.insert(0, "Cash", W["Cash"])
+    risk_classes.insert(0, "Cash", 0.0)
+    risk_lines.insert(0, "Cash", 0.0)
 
-def build_saa(
-    Sigma: pd.DataFrame,
-    b: pd.Series,
-    sigma_target: float,
-    asset_class: pd.Series,
-    class_bounds: Mapping[str, tuple[float, float]],
-) -> SAAResult:
-    """Full SAA step: constrained risk budgeting, then target-volatility scaling."""
-    raise NotImplementedError
+    history = pd.DataFrame({p: R @ line_w.loc[p, R.columns] + W.loc[p, "Cash"] * r_cash for p in PROFILES})
+    stats = pd.DataFrame({
+        "annualised return": 12 * history.mean(),
+        "realised vol": history.std() * np.sqrt(12),
+        "max drawdown": history.apply(max_drawdown),
+        "2008": (1 + history.loc["2008"]).prod() - 1,
+        "March 2020": history.loc[pd.Period("2020-03", "M")],
+        "2022": (1 + history.loc["2022"]).prod() - 1,
+    })
+    return {
+        "weights": W, "line_weights": line_w, "target_vol": pd.Series(target_vol),
+        "class_vol": pd.Series(np.sqrt(np.diag(Sigma)), index=CLASSES),
+        "risk_classes": risk_classes, "risk_lines": risk_lines, "stats": stats, "history": history,
+        "line_class": pd.concat([pd.Series({"Cash": "Cash"}), A.idxmax(axis=1)]),
+    }
