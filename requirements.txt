@@ -1,3 +1,6 @@
+# What the deployed site needs to run. Everything we only use to work on the project
+# (tests, notebooks, data scripts) is in requirements-dev.txt.
+
 # Web app
 streamlit
 plotly
@@ -7,9 +10,3 @@ numpy
 pandas
 scipy
 PyPortfolioOpt   # Ledoit-Wolf shrinkage (constant correlation), see docs/METHODOLOGY.md section 0
-
-# Raw data: reading the Datastream workbook (data/raw/datastream.xlsx)
-openpyxl
-
-# Tests
-pytest

@@ -98,7 +98,7 @@ notebooks/   ◄── explore, plot, check ──     src/*.py : pure functions
 - **`scripts/`** are one-off jobs run by hand: the two download scripts (the only code that goes online) and `build_clean_data.py` (raw → clean). The app does not run them.
 - **`data/clean/`** is what the engine reads. Nothing in `src/` or `app_pages/` touches `data/raw/`.
 - **`notebooks/`** are the lab: exploratory data analysis, checks, plots, and the step-by-step explanation of a method (`03_saa.ipynb`, `04_black_litterman.ipynb`). They are for the authors and are not imported by the app.
-- **`src/`** is the engine: pure functions with type hints and a docstring giving the formula and the course reference. Each function has at least one invariant test in `tests/`. Moving a method from a notebook to `src/` is the step that makes it reusable, testable and callable from the site.
+- **`src/`** is the engine: pure functions with type hints and a short docstring saying what each one does. Each function has at least one invariant test in `tests/`. Moving a method from a notebook to `src/` is the step that makes it reusable, testable and callable from the site.
 - **`app_pages/`** only does interface: read the client's inputs, call `src/`, show the result. No financial computation here.
 - **`st.session_state`** carries the client's inputs from page to page: `answers`, `profile`, `currency` and `horizon` are written by the Profile page, `view_specs` and `momentum_spec` (the views of the client) by the Views page, and the other pages read them. Everything else is recomputed from these inputs, with `st.cache_data` for the heavy parts (`ui.get_saa(currency)` and `ui.get_taa(currency, profile, views)`, shared by the pages, so the covariance and the optimisations run once per currency and per set of views).
 - Streamlit **re-runs the script of the selected page from top to bottom** at each click. This is why results are recomputed (or cached) and not stored.
@@ -146,13 +146,13 @@ qarm-robo-advisor/
 │   ├── PROJECT_BRIEF.md    # product, inputs, universe, outputs, open decisions (French)
 │   └── METHODOLOGY.md      # full pipeline, formulas, consistency tests (French)
 ├── pytest.ini
-├── requirements.txt        # app dependencies (deployment)
-├── requirements-dev.txt    # + notebooks and the Yahoo download script (yfinance, jupyter…)
+├── requirements.txt        # what the deployed site needs
+├── requirements-dev.txt    # + what we need to work: pytest, openpyxl, yfinance, jupyter…
 └── README.md
 ```
 
 Architecture rules:
-- `src/` is a **pure engine** (numpy, pandas, scipy) with testable functions whose docstring gives the formula and the lecture (e.g. "LN5 — risk contributions");
+- `src/` is a **pure engine** (numpy, pandas, scipy) with testable functions and short docstrings;
 - `app_pages/` only does interface: read the inputs, call `src/`, display;
 - data are downloaded **once** by the scripts in `scripts/` and committed: the app never connects to the internet;
 - only the user's inputs go into `st.session_state`; everything else is recomputed (with `st.cache_data`);
@@ -160,7 +160,7 @@ Architecture rules:
 
 ## Installation and launch
 
-Python 3.13 was used to check the installation, the tests and every page of the app; part of the group works with 3.11. When a `git pull` changes `requirements.txt`, run `pip install -r requirements.txt` again.
+Python 3.13 was used to check the installation, the tests and every page of the app; part of the group works with 3.11. When a `git pull` changes `requirements.txt` or `requirements-dev.txt`, run the same `pip install -r` again.
 
 ```bash
 python3 -m venv .venv
@@ -172,13 +172,13 @@ pip install -r requirements.txt
 streamlit run app.py
 ```
 
-For the notebooks and the Yahoo download script (not needed to run the app):
+To work on the project (tests, notebooks, data scripts; not needed to run the app), install the development tools instead. This file also installs `requirements.txt`:
 
 ```bash
 pip install -r requirements-dev.txt
 ```
 
-Tests (all pass; the one for the backtest is skipped until that module is implemented):
+Tests (they need the development tools; all pass, and the one for the backtest is skipped until that module is implemented):
 
 ```bash
 pytest
@@ -193,7 +193,7 @@ All commands are run from the repository root (`qarm-robo-advisor/`).
 ```bash
 git clone <repository-url>
 cd qarm-robo-advisor
-python3 -m venv .venv && source .venv/bin/activate && pip install -r requirements.txt
+python3 -m venv .venv && source .venv/bin/activate && pip install -r requirements-dev.txt
 ```
 
 **When I start working**: first get the others' work, then launch the app.
@@ -424,6 +424,7 @@ Structure questions raised when the skeleton was created:
 | 2026-11-22 | Black-Litterman choices, first drafts to confirm: confidence of each view with `omega_k = (1 − c_k)/c_k · p_k Γ p_k'`; a relative view is a strength over the gap assumed by the SAA; TE budgets 1% / 2% / 3% as a constraint; views on the lines or on the 4 classes, 5 at most; momentum view of 2% per year at 40% |
 | 2026-11-22 | Views page: a new absolute view starts 2% above the return assumed for its market (it was a fixed 5%, a pessimistic view for the markets assumed higher); a message under each slider says whether the view is above or below what is assumed. The figures of the portfolio with views (expected return, tracking error, information ratio, volatility, cash) share one display, `ui.views_effect`, with a short help on each. The expected return of the SAA and of the portfolio with views are both valued with the posterior returns, so their difference is the active return |
 | 2026-11-22 | The small finance calculations of the Views page (the return that the SAA assumes for a market or a gap, and the start value of a new view) moved to `src/black_litterman.py` (`assumed_return`, `start_size`), as the architecture rule asks: the pages contain no matrix calculation any more |
+| 2026-11-22 | The two requirements files are kept. `requirements.txt` holds only what the deployed site imports (streamlit, plotly, numpy, pandas, scipy, PyPortfolioOpt); `requirements-dev.txt` starts with `-r requirements.txt` and adds what we use to work: pytest, openpyxl (reading the Datastream workbook), yfinance, jupyter, matplotlib, seaborn. `openpyxl` and `pytest` moved from the first file to the second: the site needs neither, and the host of the site installs `requirements.txt` |
 
 ### Decisions already fixed by the brief
 
