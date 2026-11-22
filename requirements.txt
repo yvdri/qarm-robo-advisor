@@ -6,7 +6,6 @@ plotly
 numpy
 pandas
 scipy
-cvxpy
 PyPortfolioOpt   # Ledoit-Wolf shrinkage (constant correlation), see docs/METHODOLOGY.md section 0
 
 # Raw data: reading the Datastream workbook (data/raw/datastream.xlsx)

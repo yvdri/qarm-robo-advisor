@@ -1,4 +1,4 @@
-"""Art direction "Signal" of the app, and small style helpers shared by the pages. Interface only.
+"""Art direction "Signal" of the app, small style helpers and the cached calls to the engine, shared by the pages. Interface only.
 
 Signal: a young neo-broker look. Pure black background, white text, ONE loud accent (acid lime) for
 what matters (buttons, main line, equity), big rounded cards, bold Space Grotesk titles and numbers,
@@ -6,6 +6,9 @@ Inter for text. Colours are also in .streamlit/config.toml (theme): change both 
 """
 
 import streamlit as st
+
+from src import black_litterman as bl
+from src import saa
 
 # ---- Colours: each one has a role -------------------------------------------------------------
 BG = "#000000"          # page background
@@ -48,6 +51,26 @@ def apply_style():
 
 
 PLOTLY_CONFIG = {"displayModeBar": False}   # no zoom / pan toolbar on the charts
+
+
+# ---- Calls to the engine, cached and shared by the pages ----------------------------------------
+@st.cache_data
+def get_saa(currency):
+    """SAA of the three profiles for one currency (computed once, then kept in cache)."""
+    return saa.build_saa(currency)
+
+
+@st.cache_data
+def get_taa(currency, profile, views):
+    """Final portfolio with the views of the client (computed once for each set of views, then kept in cache)."""
+    return bl.build_taa(get_saa(currency), profile, list(views))
+
+
+def client_views(res):
+    """Views of the client, built from the specs that the Views page keeps in st.session_state."""
+    momentum = st.session_state.get("momentum_spec", {})
+    momentum_confidence = momentum["confidence"] if momentum.get("on") else None
+    return bl.views_from_specs(st.session_state.get("view_specs", []), bl.view_baskets(res["A"]), momentum_confidence, res["returns"])
 
 
 def page_label(text):

@@ -7,13 +7,6 @@ import streamlit as st
 import ui
 from src import saa
 
-
-@st.cache_data
-def get_saa(currency):
-    """SAA of the three profiles for one currency (computed once, then kept in cache)."""
-    return saa.build_saa(currency)
-
-
 ui.page_label("3 · Your portfolio")
 
 if "profile" not in st.session_state:   # questionnaire not filled yet
@@ -24,7 +17,7 @@ if "profile" not in st.session_state:   # questionnaire not filled yet
 
 profile = st.session_state["profile"]
 currency = st.session_state["currency"]
-res = get_saa(currency)
+res = ui.get_saa(currency)
 w = res["weights"].loc[profile]
 rc = res["risk_classes"].loc[profile]
 stats = res["stats"].loc[profile]
@@ -124,3 +117,47 @@ st.dataframe(
                                                              max_value=float(lines["Risk contribution"].max())),
     },
 )
+
+# ---- With your views (Black-Litterman): the views are entered on the Views page --------------------
+views = ui.client_views(res)
+st.write("")
+st.subheader("With your views")
+if not any(view.confidence > 0 for view in views):
+    st.caption("You have not added any view yet: the portfolio above is your strategic allocation. Your own views, or the "
+               "momentum view suggested by the app, can move it a little.")
+    if st.button("Add my views →"):
+        st.switch_page("app_pages/2_Views.py")
+else:
+    taa = ui.get_taa(currency, profile, tuple(views))
+    st.caption(f"Your strategic allocation moved by your views. The tracking error is {taa['te']:.2%}, for a budget of "
+               f"{taa['te_max']:.0%}. Change the views on the **Views** page.")
+    c1, c2, c3, c4 = st.columns(4)
+    c1.metric("Tracking error", f"{taa['te']:.2%}")
+    c2.metric("Volatility", f"{taa['vol']['With views']:.1%}", f"{round(100 * (taa['vol']['With views'] - taa['vol']['SAA']), 1) + 0.0:+.1f} pts",
+              delta_color="off", delta_arrow="off")
+    c3.metric("Cash", f"{taa['cash']['With views']:.0%}", f"{round(100 * (taa['cash']['With views'] - taa['cash']['SAA']), 1) + 0.0:+.1f} pts",
+              delta_color="off", delta_arrow="off")
+    c4.metric("Information ratio", f"{taa['metrics']['information ratio']:.2f}")
+    if taa["vol"]["With views"] > taa["target_vol"] + 0.0005:                                   # alert 3
+        st.warning(f"With your views the volatility is {taa['vol']['With views']:.1%}, above the {taa['target_vol']:.1%} target of your "
+                   f"{profile} profile.", title="More risk than your target")
+
+    changes = pd.DataFrame({
+        "Class": res["line_class"],
+        "SAA": 100 * res["line_weights"].loc[profile],
+        "With views": 100 * pd.concat([pd.Series({"Cash": taa["cash"]["With views"]}), taa["weights"]["With views"]]),
+        "Risk, SAA": 100 * pd.concat([pd.Series({"Cash": 0.0}), taa["risk"]["SAA"]]),
+        "Risk, with views": 100 * pd.concat([pd.Series({"Cash": 0.0}), taa["risk"]["With views"]]),
+    })
+    changes.insert(3, "Change, points", (changes["With views"] - changes["SAA"]).round(1) + 0.0)      # + 0.0: no "-0.0"
+    changes = changes[changes[["SAA", "With views"]].max(axis=1) > 0.05]
+    st.dataframe(
+        changes, width="stretch", height=38 + 35 * len(changes), alt="Table of the weights of the strategic allocation and of the portfolio with views",
+        column_config={
+            "SAA": st.column_config.ProgressColumn("SAA weight", format="%.1f%%", min_value=0, max_value=float(changes[["SAA", "With views"]].max().max())),
+            "With views": st.column_config.ProgressColumn("Weight with views", format="%.1f%%", min_value=0, max_value=float(changes[["SAA", "With views"]].max().max())),
+            "Change, points": st.column_config.NumberColumn("Change, points", format="%+.1f"),
+            "Risk, SAA": st.column_config.NumberColumn("Risk, SAA", format="%.1f%%"),
+            "Risk, with views": st.column_config.NumberColumn("Risk, with views", format="%.1f%%"),
+        },
+    )

@@ -69,12 +69,13 @@ Comparaisons du backtest : SAA seule, SAA + BL avec views momentum, et un benchm
 1. **Budget de TE et $\tau$.** Avec la formule de confiance retenue, $\omega_k = \frac{1-c_k}{c_k}\,\tau\,p_k\Sigma p_k^\top$, $\Omega$ est proportionnel à $\tau$, donc $\tau$ s'annule dans le posterior : $\bar\mu$ et la TE ne dépendent pas de $\tau$. Calibrer $\tau$ sur la TE est donc impossible avec cette formule.
    - Option A (recommandée) : garder le curseur de confiance et imposer la TE comme **contrainte** de l'optimisation finale, $\sqrt{(x - x_0)^\top\Sigma(x - x_0)} \le TE^*$. $\tau$ est alors fixé (ex. 0.05) sans effet.
    - Option B (méthode des slides du LN4) : $\Omega = \mathrm{diag}(\varpi_k^2)$, indépendant de $\tau$, puis calibrage de $\tau$ sur la TE par bisection.
+   - *Dans le code, à confirmer : option A, avec des budgets de TE de 1 %, 2 % et 3 % par profil. Le notebook `04_black_litterman.ipynb` refait aussi la méthode du lab (option B).*
 2. **Calibrage des budgets de risque.** Le risk budgeting met beaucoup de capital dans les actifs peu volatils. Avec 75 % du risque en actions, on obtient environ 40 % d'actions en capital, et comme le poids risqué est plafonné à 100 %, la vol cible d'un profil agressif risque d'être inatteignable. Ordres de grandeur (à recalculer sur le vrai $\Sigma$) : environ 58 / 83 / 94 % du risque en actions pour 30 / 50 / 70 % d'actions en capital.
 3. **Granularité de l'univers actions.** Ne pas mélanger un ETF « actions US », les secteurs US (Select Sector SPDR) et les small caps US (IWM) : ce sont trois découpages du même marché, ce qui rend $\Sigma$ quasi singulière. Choisir soit les régions, soit les secteurs US plus les autres régions.
-4. **Sharpe du prior** : Sharpe historique de la SAA (proposé), ou une valeur fixée comme dans l'Example 4 du LN4.
+4. **Sharpe du prior** : Sharpe historique de la SAA (proposé), ou une valeur fixée comme dans l'Example 4 du LN4. *Dans le code, à confirmer : Sharpe historique.*
 5. **Méthode du rendement attendu** pour la probabilité de perte et la VaR : $\bar\mu$ (posterior), $\hat\mu$ historique, ou autre.
 6. Liste définitive de l'univers : quelles séries Datastream retenir, et quel ETF (SIX, Xetra) sert de véhicule d'implémentation pour chacune. *Partiellement répondue : les données Datastream sont récupérées.*
 7. Taux court du cash pour chaque monnaie. *Partiellement répondue : SARON, EURIBOR et T-bill US 3 mois sont récupérés, reste à choisir l'échéance.*
-8. Calibrage de $Q$ et de la confiance des views momentum.
+8. Calibrage de $Q$ et de la confiance des views momentum. *Dans le code, à confirmer : force de 1 %, 2 % ou 4 % par an au-dessus de ce que suppose la SAA ; view momentum de 2 % par an avec 40 % de confiance.*
 9. Langue de l'interface : français ou anglais.
 10. Données StockTwits du prof : demander si elles couvrent des ETF (seulement pour le bonus LN7).

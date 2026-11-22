@@ -50,11 +50,13 @@ Notations : $n$ ETF risqués ; $x$ désigne les poids des actifs risqués, le ca
 
 ## 3. Prior Black-Litterman (LN4) — `src/black_litterman.py`
 
-En présence d'un actif sans risque, le portefeuille risqué optimal de Markowitz vaut $x^* = \phi\,\Sigma^{-1}(\mu - r\mathbf 1)$. En supposant $x_0$ optimal, on inverse cette relation :
+En présence d'un actif sans risque, le portefeuille risqué optimal de Markowitz vaut $x^* = \gamma\,\Sigma^{-1}(\mu - r\mathbf 1)$ (slide 4 du LN4). En supposant $x_0$ optimal, on inverse cette relation.
+
+Notation de la slide 6 : $\gamma$ est le coefficient devant $x^\top(\mu - r\mathbf 1)$ dans l'objectif de Markowitz, et $\phi = \gamma^{-1}$ est l'**aversion au risque**. Dans le lab, `implied_phi` $= \phi$ et `gam` $= \gamma = 1/\phi$.
 
 - **Sharpe de la SAA** : $SR = \frac{x_{RB}^\top\hat\mu - r}{\sigma(x_{RB})}$ (historique ; décision ouverte n° 4). Le cash ne change pas le Sharpe.
-- **Aversion au risque implicite** : $\gamma = \frac{1}{\phi} = \frac{SR}{\sigma(x_0)}$, avec $\sigma(x_0) = k\,\sigma(x_{RB})$.
-- **Rendements implicites** : $\tilde\mu = r\mathbf 1 + \gamma\,\Sigma x_0 = r\mathbf 1 + SR\,\frac{\Sigma x_{RB}}{\sigma(x_{RB})}$.
+- **Aversion au risque implicite** : $\phi = \frac{SR(x_0 | r)}{\sigma(x_0)}$ (slide 6), avec $\sigma(x_0) = k\,\sigma(x_{RB})$.
+- **Rendements implicites** : $\tilde\mu = r\mathbf 1 + \phi\,\Sigma x_0 = r\mathbf 1 + SR\,\frac{\Sigma x_{RB}}{\sigma(x_{RB})}$ (slide 7).
   - $\tilde\mu$ **ne dépend pas de $k$** : le cash change la quantité de risque, pas le prior.
   - Le Sharpe ne change que le **niveau** de $\tilde\mu$, pas le classement des actifs.
   - Lien avec le risk budgeting : $x_{RB,i}(\tilde\mu_i - r) = b_i\,SR\,\sigma(x_{RB})$ (en RB exact). Chaque ETF contribue au rendement attendu en proportion de son budget de risque.
@@ -70,6 +72,8 @@ En présence d'un actif sans risque, le portefeuille risqué optimal de Markowit
 - **Confiance $c_k \in (0, 1]$ → $\Omega$** (forme de type Idzorek) : $\omega_k = \frac{1 - c_k}{c_k}\,\tau\,p_k\Sigma p_k^\top$, et $\Omega = \mathrm{diag}(\omega_k)$.
   - Avec une seule view, le rendement de la view se déplace exactement d'une fraction $c$ : $p^\top\bar\mu = p^\top\tilde\mu + c\,(q - p^\top\tilde\mu)$. Avec $c = 100\%$, $\Omega = 0$ et la view s'impose.
   - ⚠ Ici $\Omega \propto \tau$, donc **$\tau$ s'annule** dans $\bar\mu$. Voir la décision ouverte n° 1 sur le budget de TE.
+  - **Taille d'une view relative** : la SAA suppose déjà un écart $p^\top\tilde\mu$ entre les deux côtés (grand pour actions contre obligations). Le client donne une *force* $s$ (1 %, 2 % ou 4 % par an) au-dessus de cet écart : $Q = p^\top\tilde\mu + s$. Pour une view absolue, $Q$ est le rendement attendu lui-même. Sans cela, « actions battent obligations de 2 % » *baisserait* un écart déjà supposé à 4 %.
+  - Dans le lab LN4 (option B de la décision n° 1), $\Omega = \mathrm{diag}(\varpi_k^2)$ est donnée directement et $\tau$ est calibré avec `fsolve` pour viser un TE. Le notebook `04_black_litterman.ipynb` refait ce calcul (Exemple 4) avant d'utiliser la confiance.
 - **Posterior** : $\bar\mu = \tilde\mu + \Gamma P^\top(P\Gamma P^\top + \Omega)^{-1}(Q - P\tilde\mu)$.
 - **Views momentum** (si le client n'en a pas) :
   - momentum 12-1 : $m_i = \prod_{s=t-12}^{t-2}(1 + R_{i,s}) - 1$ ;
@@ -80,9 +84,9 @@ En présence d'un actif sans risque, le portefeuille risqué optimal de Markowit
 
 ## 5. Portefeuille final (LN4, LN2) — `src/optimization.py`
 
-$$x^* = \arg\min_x \tfrac12\,x^\top\Sigma x - \phi\,x^\top(\bar\mu - r\mathbf 1)$$
-sous :
-- $\mathbf 1^\top x \le 1$ et $x \ge 0$ (le cash vaut $1 - \mathbf 1^\top x \ge 0$) ;
+$$x^* = \arg\min_x \tfrac12\,x^\top\Sigma x - \gamma\,x^\top(\bar\mu - r\mathbf 1), \qquad \gamma = \frac1\phi = \frac{\sigma(x_0)}{SR(x_0 | r)}$$
+résolu avec `scipy.optimize.minimize` comme dans le lab (`QP`, `LinearConstraint`), sous :
+- $\mathbf 1^\top x \le 1$ et $x \ge 0$ (le cash vaut $1 - \mathbf 1^\top x \ge 0$) ; on optimise donc sur les rendements en excès $\bar\mu - r\mathbf 1$ ;
 - les mêmes bornes, limites et exclusions que la SAA ;
 - option A de la décision n° 1 : $\sigma(x^* | x_0) = \sqrt{(x^* - x_0)^\top\Sigma(x^* - x_0)} \le TE^*$.
 
@@ -128,6 +132,7 @@ Rendement net : $R_{p,t+1} = x_t^\top R_{t+1} + (1 - \mathbf 1^\top x_t)\,r_{t+1
 | RB sans bornes | $\mathcal{RC}^\%_i = b_i$ (tolérance $10^{-6}$) ; $b_i = 1/n$ donne l'ERC |
 | Vol cible | $\sigma(x_0) = \min\big(\sigma^{target}, \sigma(x_{RB})\big)$ |
 | Prior | $\tilde\mu$ identique pour deux valeurs de $k$ |
+| Exemple 4 du LN4 | $\sigma(x_0) = 15{,}35\,\%$, $\phi = 1{,}63$, $\tilde\mu = (5{,}47 ; 6{,}68 ; 8{,}70 ; 9{,}06)\,\%$ (slide 8), et les poids, le TE et le $\tau$ de la solution du lab |
 | Sans views | $\bar\mu = \tilde\mu$ et $x^* = x_0$ |
 | Une view à confiance $c$ | $p^\top\bar\mu = p^\top\tilde\mu + c\,(q - p^\top\tilde\mu)$ |
 | Confiance 100 % | $p^\top\bar\mu = q$ |

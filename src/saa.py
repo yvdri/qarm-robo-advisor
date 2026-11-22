@@ -107,7 +107,9 @@ def build_saa(cur, data=None):
     - risk_classes, risk_lines: relative risk contributions (cash has 0);
     - stats: historical performance of TODAY's portfolio (not a backtest);
     - history: monthly returns of today's portfolio (columns = profiles);
-    - line_class: asset class of each line (Series, cash included).
+    - line_class: asset class of each line (Series, cash included);
+    - for Black-Litterman: S_lines (covariance of the lines), mu_hat (historical mean of each line),
+      rf (cash rate), A (weight of each line in each class) and returns (monthly returns of the lines).
     """
     data = load_returns() if data is None else data
     R, r_cash = client_returns(data, cur)
@@ -158,4 +160,5 @@ def build_saa(cur, data=None):
         "class_vol": pd.Series(np.sqrt(np.diag(Sigma)), index=CLASSES),
         "risk_classes": risk_classes, "risk_lines": risk_lines, "stats": stats, "history": history,
         "line_class": pd.concat([pd.Series({"Cash": "Cash"}), A.idxmax(axis=1)]),
+        "S_lines": S_lines, "mu_hat": 12 * R.mean(), "rf": 12 * r_cash.mean(), "A": A, "returns": R,
     }
