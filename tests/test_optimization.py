@@ -1,4 +1,4 @@
-"""Tests for src/optimization.py and for the final portfolio (docs/METHODOLOGY.md, "Tests de cohérence")."""
+"""Tests of src/optimization.py and of the final portfolio."""
 
 import numpy as np
 import pytest
@@ -22,7 +22,7 @@ def strong_views(res):
 @pytest.mark.parametrize("cur", saa.CURRENCIES)
 @pytest.mark.parametrize("profile", saa.PROFILES)
 def test_no_views_final_portfolio_equals_saa(results, cur, profile):
-    """Without views, x* = x0 (main consistency test)."""
+    """Without views, the final portfolio is the SAA."""
     taa = bl.build_taa(results[cur], profile, [])
     assert np.allclose(taa["weights"]["With views"], taa["weights"]["SAA"], atol = 1e-5)
     assert taa["te"] < 1e-5
@@ -31,7 +31,7 @@ def test_no_views_final_portfolio_equals_saa(results, cur, profile):
 @pytest.mark.parametrize("cur", saa.CURRENCIES)
 @pytest.mark.parametrize("profile", saa.PROFILES)
 def test_constraints_are_respected(results, cur, profile):
-    """x >= 0, 1'x <= 1 (cash >= 0), TE <= TE*."""
+    """No short selling, the weights add up to at most 1 (cash >= 0), and the tracking error stays under the limit."""
     taa = bl.build_taa(results[cur], profile, strong_views(results[cur]))
     x = taa["weights"]["With views"]
     assert x.min() >= -1e-8
@@ -65,7 +65,7 @@ def test_expected_return_difference_is_the_active_return(results):
 
 
 def test_without_views_the_expected_return_of_the_saa_is_rf_plus_sharpe_times_volatility(results):
-    """Prior: x0' mu_tilde + cash * rf = rf + SR_x0 * sigma(x0), and the portfolio is the SAA."""
+    """Without views, the expected return of the SAA is the cash rate plus its Sharpe ratio times its volatility, and the final portfolio is the SAA."""
     res = results["CHF"]
     taa = bl.build_taa(res, "Balanced", [])
     expected = res["rf"] + taa["SR_x0"] * taa["vol"]["SAA"]
@@ -89,7 +89,7 @@ def test_more_confidence_means_a_larger_tracking_error(results):
 
 
 def test_active_metrics():
-    """Information ratio = active return / tracking error (LN2); no active bet gives a ratio of 0."""
+    """Information ratio = active return / tracking error; with no gap against the SAA, the ratio is 0."""
     cov_matrix = np.array([[0.04, 0.0], [0.0, 0.09]])
     x0 = np.array([0.5, 0.3])
     x = np.array([0.6, 0.2])

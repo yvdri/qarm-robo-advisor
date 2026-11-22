@@ -1,4 +1,4 @@
-"""Tests for src/black_litterman.py: prior, views and posterior returns (LN4, docs/METHODOLOGY.md "Tests de cohérence")."""
+"""Tests of src/black_litterman.py: the returns assumed by the SAA, the views and the new expected returns."""
 
 import numpy as np
 import pandas as pd
@@ -8,7 +8,7 @@ from scipy.optimize import minimize, LinearConstraint
 from src import black_litterman as bl
 from src import optimization, saa
 
-# Example 4 of LN4 (slides 8 and 19): the data of the lab
+# a small example with 4 assets, with known results
 vol = np.array([0.15, 0.2, 0.25, 0.3])
 correl_matrix = np.array([[1,   0.1, 0.4, 0.5],
                           [0.1, 1,   0.7, 0.4],
@@ -20,16 +20,16 @@ SR_x0 = 0.25
 rf = 0.03
 
 
-def test_example_4_implied_returns():
-    """Slide 8: sigma(x0) = 15.35%, phi = 1.63, implied returns (5.47%, 6.68%, 8.70%, 9.06%)."""
+def test_small_example_implied_returns():
+    """Volatility of x0 = 15.35%, risk aversion = 1.63, implied returns = (5.47%, 6.68%, 8.70%, 9.06%)."""
     implied_phi, implied_mu = bl.implied_returns(x0, cov_matrix, SR_x0, rf)
     assert np.isclose(np.sqrt(x0 @ cov_matrix @ x0), 0.1535, atol = 1e-4)
     assert np.isclose(implied_phi, 1.63, atol = 1e-2)
     assert np.allclose(implied_mu, [0.0547, 0.0668, 0.0870, 0.0906], atol = 1e-4)
 
 
-def test_example_4_lab_solution():
-    """The lab solution (fully invested portfolio) is found from our implied_returns and posterior_returns."""
+def test_small_example_new_portfolio():
+    """With two views and a fully invested portfolio, implied_returns and posterior_returns give the expected weights."""
     implied_phi, implied_mu = bl.implied_returns(x0, cov_matrix, SR_x0, rf)
     P = np.array([[1, 0, 0, 0],
                   [0, 1, -1, 0]])
@@ -59,7 +59,7 @@ def prior(saa_result):
 
 
 def test_prior_is_independent_of_cash_share(prior):
-    """mu_tilde is identical for two different values of k (cash share)."""
+    """The returns assumed by the SAA are the same whatever the cash share."""
     x_RB = prior["x0"] / prior["x0"].sum()
     SR = 0.5
     _, mu_a = bl.implied_returns(0.6 * x_RB, prior["cov_matrix"], SR, prior["rf"])
@@ -68,7 +68,7 @@ def test_prior_is_independent_of_cash_share(prior):
 
 
 def test_no_views_posterior_equals_prior(prior):
-    """Without views, mu_bar = mu_tilde."""
+    """Without views, the new returns are the ones assumed by the SAA."""
     P, Q, confidence = bl.build_views([], prior["lines"], prior["implied_mu"])
     mu_bar = bl.posterior_returns(prior["implied_mu"], prior["cov_matrix"], P, Q, None)
     assert np.allclose(mu_bar, prior["implied_mu"])
@@ -82,7 +82,7 @@ def posterior_of_one_view(prior, saa_result, view):
 
 @pytest.mark.parametrize("c", [0.2, 0.5, 0.8])
 def test_single_view_moves_view_return_by_confidence_fraction(prior, saa_result, c):
-    """One view with confidence c: p' mu_bar = p' mu_tilde + c (q - p' mu_tilde)."""
+    """With one view of confidence c, its return moves by the fraction c, from what the SAA assumes towards what the view says."""
     baskets = bl.view_baskets(saa_result["A"])
     view = bl.make_view("Emerging Markets Equity", "US Large Cap Equity", 0.02, c, baskets)
     P, Q, mu_bar = posterior_of_one_view(prior, saa_result, view)
@@ -91,7 +91,7 @@ def test_single_view_moves_view_return_by_confidence_fraction(prior, saa_result,
 
 
 def test_full_confidence_view_is_imposed(prior, saa_result):
-    """Confidence 100%: p' mu_bar = q (capped at 99.9% so that the matrix stays invertible)."""
+    """With a confidence of 100%, the return of the view is the one entered (the confidence is capped at 99.9% so that the matrix can be inverted)."""
     baskets = bl.view_baskets(saa_result["A"])
     view = bl.make_view("Gold", None, 0.05, 1.0, baskets)
     P, Q, mu_bar = posterior_of_one_view(prior, saa_result, view)
@@ -99,7 +99,7 @@ def test_full_confidence_view_is_imposed(prior, saa_result):
 
 
 def test_tau_cancels_out(prior, saa_result):
-    """With omega proportional to tau, mu_bar does not depend on tau."""
+    """The new returns do not depend on tau."""
     baskets = bl.view_baskets(saa_result["A"])
     views = [bl.make_view("Europe Equity", "Japan Equity", 0.02, 0.6, baskets), bl.make_view("Gold", None, 0.04, 0.3, baskets)]
     P, Q, confidence = bl.build_views(views, prior["lines"], prior["implied_mu"])
@@ -109,7 +109,7 @@ def test_tau_cancels_out(prior, saa_result):
 
 
 def test_relative_view_is_a_strength_over_what_the_saa_assumes(prior, saa_result):
-    """Q of a relative view = gap assumed by the SAA + strength; Q of an absolute view = its return."""
+    """A relative view is the gap assumed by the SAA plus the strength; an absolute view is the return entered."""
     baskets = bl.view_baskets(saa_result["A"])
     relative = bl.make_view("Equity", "Gov. Bonds", 0.02, 0.5, baskets)
     absolute = bl.make_view("Gold", None, 0.05, 0.5, baskets)
@@ -119,7 +119,7 @@ def test_relative_view_is_a_strength_over_what_the_saa_assumes(prior, saa_result
 
 
 def test_assumed_return_is_the_prior_used_for_the_views(prior, saa_result):
-    """The return shown as "assumed" is the prior that build_views uses for the view (P implied_mu)."""
+    """The return shown as "assumed" is the one that build_views uses to build the view."""
     baskets = bl.view_baskets(saa_result["A"])
     implied_mu = pd.Series(prior["implied_mu"], index = prior["lines"])
     assert np.isclose(bl.assumed_return("Gold", None, implied_mu, baskets), implied_mu["Gold"])
@@ -176,7 +176,7 @@ def test_views_from_specs_adds_the_momentum_view_on_request(saa_result):
 
 
 def test_momentum_skips_the_most_recent_month(saa_result):
-    """12-1: the return of the last month is not used."""
+    """The return of the most recent month is not used."""
     R = saa_result["returns"].copy()
     before = bl.momentum_12_1(R)
     R.iloc[-1] = R.iloc[-1] + 0.5
