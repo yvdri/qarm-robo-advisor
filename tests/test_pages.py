@@ -49,7 +49,7 @@ def test_a_new_absolute_view_starts_above_what_the_portfolio_assumes():
     for market in ["Emerging Markets Equity", "Gold", "Equity"]:
         at.selectbox(key="new_a").set_value(market).run()
         starts_at = at.number_input(key=f"new_return_{market}").value
-        assert abs(starts_at - 100 * (baskets[market] @ prior + 0.02)) <= 0.25 + 1e-9      # rounded to 0.5 point
+        assert abs(starts_at - 100 * (bl.assumed_return(market, None, prior, baskets) + bl.START_ABOVE)) <= 0.25 + 1e-9      # rounded to 0.5 point
     [button for button in at.button if button.label == "Add this view"][0].click().run()
     card = [caption.value for caption in at.caption if caption.value.startswith("Assumed by your portfolio") and "Your view" in caption.value]
     assert len(card) == 1 and "above that" in card[0]

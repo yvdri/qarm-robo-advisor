@@ -96,8 +96,7 @@ with st.container(border=True):
 st.markdown("**Quick views, one click**")
 with st.container(horizontal=True):
     for i, (a, b) in enumerate(QUICK_VIEWS):
-        size = 0.02 if b else round(200 * (baskets[a] @ prior + 0.02)) / 200      # a view on the return itself starts 2% above what is assumed
-        st.button(f"{a} beats {b}" if b else f"{a} goes up", key=f"quick_{i}", on_click=add_view, args=(a, b, size))
+        st.button(f"{a} beats {b}" if b else f"{a} goes up", key=f"quick_{i}", on_click=add_view, args=(a, b, bl.start_size(a, b, prior, baskets)))
 
 # ---- Build your own view --------------------------------------------------------------------------
 with st.container(border=True):
@@ -109,13 +108,13 @@ with st.container(border=True):
         if kind == "beats":
             b = st.selectbox("Other market", options, index=options.index("US Large Cap Equity"), format_func=name_label, key="new_b")
         else:
-            st.number_input("Expected return, % per year", -20.0, 40.0, round(200 * (baskets[a] @ prior + 0.02)) / 2, 0.5, key=f"new_return_{a}")   # starts 2% above what is assumed for this market
+            st.number_input("Expected return, % per year", -20.0, 40.0, round(100 * bl.start_size(a, None, prior, baskets), 1), 0.5, key=f"new_return_{a}")   # starts above what is assumed for this market
     if kind == "beats":
-        st.caption(f"Your portfolio assumes {a} to beat {b} by {(baskets[a] - baskets[b]) @ prior:+.1%} per year. "
+        st.caption(f"Your portfolio assumes {a} to beat {b} by {bl.assumed_return(a, b, prior, baskets):+.1%} per year. "
                    "The strength is how much more than that you expect.")
         st.segmented_control("Strength", list(STRENGTH_LABELS), default=list(STRENGTH_LABELS)[1], required=True, key="new_strength")
     else:
-        st.caption(f"Your portfolio assumes {baskets[a] @ prior:.1%} per year for {a}.")
+        st.caption(f"Your portfolio assumes {bl.assumed_return(a, None, prior, baskets):.1%} per year for {a}.")
     st.button("Add this view", icon=":material/add:", on_click=add_custom_view)
     if st.session_state["views_message"]:
         st.warning(st.session_state["views_message"])
@@ -132,13 +131,12 @@ for spec in specs:
             st.markdown(f"**{spec['a']} beats {spec['b']}**" if relative else f"**{spec['a']} returns**")
             st.button("Remove", icon=":material/close:", key=f"remove_{view_id}", on_click=remove_view, args=(view_id,))
         left, right = st.columns(2)
+        assumed = bl.assumed_return(spec["a"], spec["b"], prior, baskets)      # what the SAA assumes for this market, or for this gap
         if relative:
-            assumed = (baskets[spec["a"]] - baskets[spec["b"]]) @ prior
             size = left.slider("Strength, % per year more than assumed", 0.0, 8.0, min(round(100 * spec["size"], 1), 8.0), 0.5,
                                format="%.1f%%", key=f"size_{view_id}")
             left.caption(f"Assumed by your portfolio: {assumed:+.1%} per year. Your view: {assumed + size / 100:+.1%}.")
         else:
-            assumed = baskets[spec["a"]] @ prior
             size = left.slider("Expected return, % per year", -10.0, 30.0, min(max(round(100 * spec["size"], 1), -10.0), 30.0), 0.5,
                                format="%.1f%%", key=f"size_{view_id}")
             gap = size / 100 - assumed                                    # your view against what the portfolio assumes

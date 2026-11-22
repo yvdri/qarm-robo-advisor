@@ -39,6 +39,7 @@ from src import optimization, risk
 TAU = 0.05                                                  # any value gives the same mu_bar with our omega
 TE_MAX = {"Conservative": 0.01, "Balanced": 0.02, "Dynamic": 0.03}          # tracking-error budget of each profile (first draft)
 STRENGTHS = {"Slightly": 0.01, "Moderately": 0.02, "Strongly": 0.04}        # size of a relative view, per year (first draft)
+START_ABOVE = 0.02                                          # a new absolute view starts 2% above the return that the SAA assumes
 MOMENTUM_SIZE = 0.02                                        # top third beats bottom third by 2% per year more than assumed
 MOMENTUM_CONFIDENCE = 0.4
 
@@ -116,6 +117,23 @@ def make_view(a, b, size, confidence, baskets):
         label = f"{a} beats {b} by {size:.1%} more than assumed"
     weights = tuple((name, weight) for name, weight in p.items() if weight != 0)
     return View(label, weights, b is not None, size, confidence)
+
+
+def assumed_return(a, b, prior, baskets):
+    """Return per year that the SAA assumes for ``a`` (a market or an asset class), or for the gap ``a`` minus ``b``.
+
+    ``prior`` is the implied_mu of the SAA (one value per line) and ``baskets`` comes from ``view_baskets``.
+    """
+    p = baskets[a] if b is None else baskets[a] - baskets[b]
+    return p @ prior
+
+
+def start_size(a, b, prior, baskets):
+    """Size at which a new view starts: the "Moderately" strength for a relative view (``b`` given); for an absolute view,
+    the return assumed for ``a`` plus START_ABOVE, rounded to 0.5%."""
+    if b is not None:
+        return STRENGTHS["Moderately"]
+    return round(200 * (assumed_return(a, None, prior, baskets) + START_ABOVE)) / 200
 
 
 def views_from_specs(specs, baskets, momentum_confidence = None, R = None):

@@ -1,6 +1,7 @@
 """Tests for src/black_litterman.py: prior, views and posterior returns (LN4, docs/METHODOLOGY.md "Tests de cohérence")."""
 
 import numpy as np
+import pandas as pd
 import pytest
 from scipy.optimize import minimize, LinearConstraint
 
@@ -115,6 +116,26 @@ def test_relative_view_is_a_strength_over_what_the_saa_assumes(prior, saa_result
     P, Q, confidence = bl.build_views([relative, absolute], prior["lines"], prior["implied_mu"])
     assert np.isclose(Q[0], P[0] @ prior["implied_mu"] + 0.02)
     assert np.isclose(Q[1], 0.05)
+
+
+def test_assumed_return_is_the_prior_used_for_the_views(prior, saa_result):
+    """The return shown as "assumed" is the prior that build_views uses for the view (P implied_mu)."""
+    baskets = bl.view_baskets(saa_result["A"])
+    implied_mu = pd.Series(prior["implied_mu"], index = prior["lines"])
+    assert np.isclose(bl.assumed_return("Gold", None, implied_mu, baskets), implied_mu["Gold"])
+    for a, b in [("Equity", "Gov. Bonds"), ("Emerging Markets Equity", "US Large Cap Equity")]:
+        view = bl.make_view(a, b, 0.02, 0.5, baskets)
+        P, Q, confidence = bl.build_views([view], prior["lines"], prior["implied_mu"])
+        assert np.isclose(bl.assumed_return(a, b, implied_mu, baskets), P[0] @ prior["implied_mu"])
+
+
+def test_a_new_view_starts_above_what_the_saa_assumes(prior, saa_result):
+    baskets = bl.view_baskets(saa_result["A"])
+    implied_mu = pd.Series(prior["implied_mu"], index = prior["lines"])
+    assert bl.start_size("Emerging Markets Equity", "US Large Cap Equity", implied_mu, baskets) == bl.STRENGTHS["Moderately"]
+    start = bl.start_size("Gold", None, implied_mu, baskets)
+    assert abs(start - (implied_mu["Gold"] + bl.START_ABOVE)) <= 0.0025 + 1e-12          # rounded to 0.5%
+    assert np.isclose(200 * start, round(200 * start))                                   # a multiple of 0.5%
 
 
 def test_class_baskets_sum_to_one(saa_result):
