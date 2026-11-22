@@ -73,6 +73,34 @@ def client_views(res):
     return bl.views_from_specs(st.session_state.get("view_specs", []), bl.view_baskets(res["A"]), momentum_confidence, res["returns"])
 
 
+def views_effect(taa, profile):
+    """The figures of the portfolio with the views next to the SAA, each with a short help, then alert 3.
+
+    Shared by the Views and Portfolio pages. ``taa`` is the result of ``black_litterman.build_taa``.
+    """
+    expected, vol, cash = taa["expected_return"], taa["vol"], taa["cash"]
+    c1, c2, c3 = st.columns(3)                                        # what the views bring, and how far they take the portfolio from the SAA
+    c1.metric("Expected return", f"{expected['With views']:.2%}", f"{round(100 * (expected['With views'] - expected['SAA']), 2) + 0.0:+.2f} pts",
+              help=f"Expected return per year, with your views weighted by your confidence. Strategic allocation (SAA): {expected['SAA']:.2%}. "
+                   "The difference is what your views add if they come true.")
+    c2.metric("Tracking error", f"{taa['te']:.2%}",
+              help="How far your portfolio is from your SAA: the volatility of the gap between their returns. In a typical year the gap is about "
+                   f"this size, up or down. It is not the change of volatility. Budget of your {profile} profile: {taa['te_max']:.0%}.")
+    c3.metric("Information ratio", f"{taa['metrics']['information ratio']:.2f}",
+              help="Extra return expected from your views per point of tracking error (expected return added divided by tracking error). "
+                   "Higher means your views are used more efficiently, according to you.")
+    c4, c5, _ = st.columns(3)                                         # the level of risk
+    c4.metric("Volatility", f"{vol['With views']:.1%}", f"{round(100 * (vol['With views'] - vol['SAA']), 1) + 0.0:+.1f} pts",
+              delta_color="off", delta_arrow="off",
+              help=f"How much the portfolio itself moves, per year (SAA: {vol['SAA']:.1%}). The small figure is the change against the SAA. "
+                   f"Target of your {profile} profile: {taa['target_vol']:.1%}.")
+    c5.metric("Cash", f"{cash['With views']:.0%}", f"{round(100 * (cash['With views'] - cash['SAA']), 1) + 0.0:+.1f} pts",
+              delta_color="off", delta_arrow="off", help=f"Share of the portfolio kept in cash (SAA: {cash['SAA']:.0%}).")
+    if vol["With views"] > taa["target_vol"] + 0.0005:                                          # alert 3
+        st.warning(f"With your views the volatility is {vol['With views']:.1%}, above the {taa['target_vol']:.1%} target of your {profile} profile.",
+                   title="More risk than your target")
+
+
 def page_label(text):
     """Discreet page label, top left (instead of a big title)."""
     st.markdown(

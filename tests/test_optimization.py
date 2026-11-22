@@ -55,6 +55,24 @@ def test_views_with_zero_confidence_are_ignored(results):
     assert len(taa["views"]) == 0
 
 
+def test_expected_return_difference_is_the_active_return(results):
+    """Both portfolios are valued with the same posterior returns: the difference is the active return of the views."""
+    res = results["CHF"]
+    taa = bl.build_taa(res, "Balanced", strong_views(res))
+    difference = taa["expected_return"]["With views"] - taa["expected_return"]["SAA"]
+    assert difference > 0
+    assert np.isclose(difference, taa["metrics"]["active return"])
+
+
+def test_without_views_the_expected_return_of_the_saa_is_rf_plus_sharpe_times_volatility(results):
+    """Prior: x0' mu_tilde + cash * rf = rf + SR_x0 * sigma(x0), and the portfolio is the SAA."""
+    res = results["CHF"]
+    taa = bl.build_taa(res, "Balanced", [])
+    expected = res["rf"] + taa["SR_x0"] * taa["vol"]["SAA"]
+    assert np.isclose(taa["expected_return"]["SAA"], expected)
+    assert np.isclose(taa["expected_return"]["With views"], expected, atol = 1e-6)
+
+
 def test_a_positive_view_raises_the_weight_of_the_favoured_line(results):
     res = results["CHF"]
     baskets = bl.view_baskets(res["A"])

@@ -31,9 +31,12 @@ def test_views_page_adds_a_quick_view_and_shows_its_effect():
     assert not at.metric                                         # no view yet: nothing to show
     at.button(key="quick_0").click().run()
     assert not at.exception
-    assert [metric.label for metric in at.metric] == ["Tracking error", "Volatility", "Cash", "Information ratio"]
-    tracking_error = float(at.metric[0].value.strip("%")) / 100
+    assert [metric.label for metric in at.metric] == ["Expected return", "Tracking error", "Information ratio", "Volatility", "Cash"]
+    tracking_error = float(at.metric[1].value.strip("%")) / 100
     assert 0 < tracking_error <= 0.02                            # inside the budget of the Balanced profile
+    helps = {metric.label: metric.help for metric in at.metric}  # each figure has a short help
+    assert all(helps.values())
+    assert "not the change of volatility" in helps["Tracking error"]
 
 
 def test_a_new_absolute_view_starts_above_what_the_portfolio_assumes():
@@ -71,3 +74,4 @@ def test_portfolio_page_shows_the_portfolio_with_views():
     assert not at.exception
     assert "With your views" in [subheader.value for subheader in at.subheader]
     assert "Tracking error" in [metric.label for metric in at.metric]
+    assert "Expected return" in [metric.label for metric in at.metric]

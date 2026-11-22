@@ -37,11 +37,6 @@ def name_label(name):
     return f"{name} (asset class)" if name in classes else name
 
 
-def points(change):
-    """A change of a share, in points of the portfolio ("-0.0" is written "0.0")."""
-    return f"{round(100 * change, 1) + 0.0:+.1f} pts"
-
-
 def add_view(a, b, size):
     """Adds a view (callback of the buttons): at most MAX_VIEWS, two different markets, each view once."""
     specs = st.session_state["view_specs"]
@@ -164,14 +159,7 @@ if not any(view.confidence > 0 for view in views):
     st.info("No view yet: your portfolio stays exactly your strategic allocation.")
 else:
     st.progress(min(taa["te"] / te_max, 1.0), text=f"Tracking error: {taa['te']:.2%} of the {te_max:.0%} budget of your profile")
-    c1, c2, c3, c4 = st.columns(4)
-    c1.metric("Tracking error", f"{taa['te']:.2%}")
-    c2.metric("Volatility", f"{taa['vol']['With views']:.1%}", points(taa["vol"]["With views"] - taa["vol"]["SAA"]), delta_color="off", delta_arrow="off")
-    c3.metric("Cash", f"{taa['cash']['With views']:.0%}", points(taa["cash"]["With views"] - taa["cash"]["SAA"]), delta_color="off", delta_arrow="off")
-    c4.metric("Information ratio", f"{taa['metrics']['information ratio']:.2f}", help="Extra return expected from the views, per unit of tracking error.")
-    if taa["vol"]["With views"] > taa["target_vol"] + 0.0005:                                   # alert 3
-        st.warning(f"With your views the volatility is {taa['vol']['With views']:.1%}, above the {taa['target_vol']:.1%} target of your "
-                   f"{profile} profile.", title="More risk than your target")
+    ui.views_effect(taa, profile)                                                  # expected return, tracking error, information ratio, volatility, cash, alert 3
 
     returns = taa["returns"]
     tilt = taa["weights"]["With views"] - taa["weights"]["SAA"]

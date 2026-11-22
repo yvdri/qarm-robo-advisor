@@ -131,16 +131,7 @@ else:
     taa = ui.get_taa(currency, profile, tuple(views))
     st.caption(f"Your strategic allocation moved by your views. The tracking error is {taa['te']:.2%}, for a budget of "
                f"{taa['te_max']:.0%}. Change the views on the **Views** page.")
-    c1, c2, c3, c4 = st.columns(4)
-    c1.metric("Tracking error", f"{taa['te']:.2%}")
-    c2.metric("Volatility", f"{taa['vol']['With views']:.1%}", f"{round(100 * (taa['vol']['With views'] - taa['vol']['SAA']), 1) + 0.0:+.1f} pts",
-              delta_color="off", delta_arrow="off")
-    c3.metric("Cash", f"{taa['cash']['With views']:.0%}", f"{round(100 * (taa['cash']['With views'] - taa['cash']['SAA']), 1) + 0.0:+.1f} pts",
-              delta_color="off", delta_arrow="off")
-    c4.metric("Information ratio", f"{taa['metrics']['information ratio']:.2f}")
-    if taa["vol"]["With views"] > taa["target_vol"] + 0.0005:                                   # alert 3
-        st.warning(f"With your views the volatility is {taa['vol']['With views']:.1%}, above the {taa['target_vol']:.1%} target of your "
-                   f"{profile} profile.", title="More risk than your target")
+    ui.views_effect(taa, profile)                                                  # expected return, tracking error, information ratio, volatility, cash, alert 3
 
     changes = pd.DataFrame({
         "Class": res["line_class"],

@@ -94,7 +94,8 @@ résolu avec `scipy.optimize.minimize` comme dans le lab (`QP`, `LinearConstrain
 - **On utilise $\Sigma$ et non $\bar\Sigma$**, comme le dit la slide « Choice of covariance matrices » du LN4.
 - **Sans views**, $\bar\mu = \tilde\mu$ et donc $x^* = x_0$. C'est le test de cohérence principal.
 - On fait ensuite le contrôle de la vol cible (alerte 3).
-- Métriques ex-ante (LN2) : $\mu(x^* | x_0) = (x^* - x_0)^\top\bar\mu$ et $IR = \frac{\mu(x^* | x_0)}{\sigma(x^* | x_0)}$.
+- Métriques ex-ante (LN2) : $\mu(x^* | x_0) = (x^* - x_0)^\top(\bar\mu - r\mathbf 1)$ (rendements en excès, pour compter la différence de cash) et $IR = \frac{\mu(x^* | x_0)}{\sigma(x^* | x_0)}$. Le tracking error n'est **pas** la différence des volatilités : c'est la volatilité de l'écart de rendement entre $x^*$ et $x_0$, et il est toujours au moins égal à $|\sigma(x^*) - \sigma(x_0)|$.
+- Rendement attendu affiché pour $x$ (la SAA ou $x^*$) : $x^\top\bar\mu + (1 - \mathbf 1^\top x)\,r$, avec le même $\bar\mu$ pour les deux portefeuilles, donc leur différence est le rendement actif.
 
 > On a le portefeuille. On explique maintenant son risque au client.
 

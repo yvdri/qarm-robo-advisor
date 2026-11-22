@@ -164,6 +164,8 @@ def build_taa(saa_result, profile, views, te_max = None):
     - risk: relative risk contribution of each line in both portfolios (they sum to 1, cash has none);
     - returns: prior and posterior expected returns (rows = lines);
     - views: prior, target, confidence and posterior return of each view used;
+    - expected_return: per year, of the SAA and of the portfolio with views, both valued with the posterior returns
+      (the views weighted by their confidence), cash included; their difference is the active return of ``metrics``;
     - cash, vol: of the SAA and of the portfolio with views; target_vol: target volatility of the profile;
     - te, te_max: tracking error of the portfolio with views and its budget;
     - SR_x0, implied_phi: Sharpe ratio and risk aversion implied by the SAA; metrics: see optimization.active_metrics.
@@ -192,6 +194,8 @@ def build_taa(saa_result, profile, views, te_max = None):
         "returns": pd.DataFrame({"Prior": implied_mu, "Posterior": mu_bar}, index = lines),
         "views": pd.DataFrame({"view": [view.label for view in used], "prior": P @ implied_mu, "target": Q,
                                "confidence": confidence, "posterior": P @ mu_bar}),
+        "expected_return": pd.Series({"SAA": x0 @ mu_bar + (1 - x0.sum()) * rf,
+                                      "With views": optimized_weights @ mu_bar + (1 - optimized_weights.sum()) * rf}),
         "cash": pd.Series({"SAA": 1 - x0.sum(), "With views": 1 - optimized_weights.sum()}),
         "vol": pd.Series({"SAA": np.sqrt(x0 @ cov_matrix @ x0), "With views": np.sqrt(optimized_weights @ cov_matrix @ optimized_weights)}),
         "target_vol": saa_result["target_vol"][profile],
