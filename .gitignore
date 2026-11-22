@@ -13,6 +13,10 @@ venv/
 .env
 .streamlit/secrets.toml
 
+# Local tooling folders (links created on each machine, not shared)
+.agents/
+.claude/
+
 # OS / editors
 .DS_Store
 ~$*
