@@ -5,7 +5,7 @@ Role
 Everything else (index levels, FX, US T-bill) comes from Datastream and is already in
 ``data/raw/datastream.xlsx``. This script fetches the two missing short rates from their
 official publishers and writes the responses to ``data/raw/`` byte for byte. Nothing is
-parsed or cleaned here: cleaning belongs to the data layer (``src/data.py``). This is the
+parsed or cleaned here: cleaning is done by ``scripts/build_clean_data.py``. This is the
 ONLY place that goes online; the app reads files and never needs a network connection
 (see the README, "Règles d'architecture").
 

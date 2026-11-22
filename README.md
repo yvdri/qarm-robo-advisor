@@ -119,10 +119,9 @@ qarm-robo-advisor/
 │   ├── 3_Portfolio.py      # recommended SAA, capital against risk, history, holdings
 │   └── 4_Analyses.py       # stress tests, probability of loss, backtest (placeholder)
 ├── src/                    # the engine, no Streamlit import
-│   ├── saa.py              # SAA by risk budgeting + cash to reach the target volatility (done)
+│   ├── saa.py              # SAA by risk budgeting + cash to reach the target volatility; also loads the clean returns, converts currency and applies Ledoit-Wolf (done)
 │   ├── profile.py          # questionnaire → recommended profile, alert 1 (done)
-│   ├── data.py             # data layer (signatures only: loading and currency conversion currently live in saa.py)
-│   ├── risk.py             # risk contributions, stress tests, VaR/ES (signatures only: some primitives live in saa.py)
+│   ├── risk.py             # volatility, risk contributions, max drawdown (done); VaR/ES, loss probability, stress tests (signatures only)
 │   ├── black_litterman.py  # prior, P/Q/Ω, posterior, momentum views (signatures only)
 │   ├── optimization.py     # mean-variance under constraints, TE constraint (signatures only)
 │   └── backtest.py         # rolling window, turnover, costs (signatures only)
@@ -176,7 +175,7 @@ For the notebooks and the Yahoo download script (not needed to run the app):
 pip install -r requirements-dev.txt
 ```
 
-Tests (16 pass, 9 are skipped until the corresponding modules are implemented):
+Tests (23 pass, 7 are skipped until the corresponding modules are implemented):
 
 ```bash
 pytest
@@ -343,7 +342,7 @@ Implemented in `src/saa.py`, explained step by step in `notebooks/03_saa.ipynb`.
 | LN2 | CAPM, benchmark, tracking error, information ratio | TE budget, metrics |
 | LN3 | Stability, Ledoit-Wolf shrinkage, turnover and costs | `saa.py` (`ledoit_wolf`), `backtest.py` |
 | LN4 | Black-Litterman | `black_litterman.py` |
-| LN5 | Risk budgeting with volatility, ERC | `saa.py` (`risk_budgeting`, `rel_rc`) |
+| LN5 | Risk budgeting with volatility, ERC | `saa.py` (`risk_budgeting`), `risk.py` (`risk_contributions`) |
 | LN6 | General risk budgeting, VaR/ES, diversification | `saa.py`, `risk.py` |
 | LN7 | NLP, StockTwits sentiment | possible bonus |
 
@@ -354,7 +353,7 @@ The course material (slides and labs) is in `../../Class /`, outside the reposit
 Planned development order:
 
 - [x] 0. Repository skeleton: layout, docs, module signatures, placeholder pages, pending tests
-- [x] 1. Data: raw files, clean monthly returns (`build_clean_data.py`), exploratory analysis (`01_eda_by_group.ipynb`). The planned `src/data.py` is still a set of signatures: loading and currency conversion are in `saa.py`
+- [x] 1. Data: raw files, clean monthly returns (`build_clean_data.py`), exploratory analysis (`01_eda_by_group.ipynb`). Loading, currency conversion and Ledoit-Wolf are in `saa.py` (the planned `src/data.py` was removed on 2026-11-22)
 - [x] 2. SAA by risk budgeting with a target volatility, for the three profiles and the three currencies (first version). Still missing: the client's limits per class and exclusions
 - [ ] 3. Black-Litterman: views, confidence slider, TE budget (Views page is a placeholder)
 - [ ] 4. Alerts 2 and 3. Risk decomposition by class is shown on the Portfolio page
@@ -405,6 +404,7 @@ Structure questions raised when the skeleton was created:
 | 2026-11-21 | `data/clean/monthly_returns.csv` also holds the cash in CHF (SARON) and EUR (EURIBOR 3M); the SAA runs for USD, CHF and EUR clients |
 | 2026-11-21 | First version of the site: `src/saa.py` (SAA of `03_saa`), Profile and Portfolio pages connected, dark style (in `.streamlit/config.toml` and `ui.py`), top navigation; `pages/` becomes `app_pages/` |
 | 2026-11-22 | README translated to English and brought up to date. Local tooling folders are git-ignored (see `.gitignore`): they are links into each person's virtualenv and are not shared |
+| 2026-11-22 | Duplicates tidied up: `src/data.py` removed (it only held signatures of what `build_clean_data.py` and `saa.py` already do); volatility, risk contributions and max drawdown moved from `saa.py` to `risk.py`, which is now their only copy (imported by `saa.py`); the duplicate `max_drawdown` signature of `backtest.py` removed. The SAA results are unchanged (checked to the last digit) |
 
 ### Decisions already fixed by the brief
 
@@ -420,7 +420,7 @@ Structure questions raised when the skeleton was created:
 ### Provisional choices (to confirm)
 
 - Weights and expected returns as `pd.Series`, Σ as `pd.DataFrame`, indexed by asset name.
-- Risk primitives (volatility, risk contributions) are planned for `risk.py`, to be imported by `saa.py` and `optimization.py`; for now they live in `saa.py` (`port_vol`, `rel_rc`).
+- Risk primitives (volatility, risk contributions, max drawdown) live in `risk.py` and are imported by `saa.py`; `optimization.py` and `backtest.py` will import them too.
 - The invariant tests of `docs/METHODOLOGY.md` for the modules not yet implemented exist as skipped tests, to be activated module by module.
 - The questionnaire (questions, points, thresholds at 1/3 and 2/3) is a first draft to be validated by the group; everything is in `QUESTIONS` in `src/profile.py`.
 

@@ -16,8 +16,8 @@ At each quarterly rebalancing date t:
 
 Net return: R_{p,t+1} = x_t' R_{t+1} + (1 - 1'x_t) r_{t+1} - costs.
 
-Metrics: annualised return and volatility, Sharpe, max drawdown
-max_t (1 - V_t / max_{s<=t} V_s), ex-post tracking error versus the SAA = std(e_t) * sqrt(12).
+Metrics: annualised return and volatility, Sharpe, max drawdown (``risk.max_drawdown``),
+ex-post tracking error versus the SAA = std(e_t) * sqrt(12).
 """
 
 from __future__ import annotations
@@ -61,11 +61,6 @@ def run_backtest(
 
     Uses only data strictly before each rebalancing date to compute the weights of that date.
     """
-    raise NotImplementedError
-
-
-def max_drawdown(portfolio_returns: pd.Series) -> float:
-    """max_t (1 - V_t / max_{s<=t} V_s) on the wealth index V."""
     raise NotImplementedError
 
 

@@ -6,7 +6,7 @@ Notations : $n$ ETF risqués ; $x$ désigne les poids des actifs risqués, le ca
 
 ---
 
-## 0. Données → $\hat\Sigma$, $\hat\mu$ (LN3) — `src/data.py`
+## 0. Données → $\hat\Sigma$, $\hat\mu$ (LN3) — `scripts/build_clean_data.py` et `src/saa.py`
 
 - **Rendements** : $R_{i,t} = \frac{P_{i,t}}{P_{i,t-1}} - 1$ (mensuels).
 - **Conversion de devise** (série en USD, client en CHF) : $r^{CHF}_{i,t} = (1 + r^{USD}_{i,t})(1 + r^{USD/CHF}_t) - 1$, où $r^{USD/CHF}_t$ est la variation du prix d'**1 USD exprimé en CHF**. Vérifier le sens des séries de change Datastream : « SWISS FRANC TO US $ » est déjà en CHF pour 1 USD, mais « US $ TO EURO » est en USD pour 1 EUR et doit être inversée. Une inversion est l'erreur classique.

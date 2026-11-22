@@ -13,6 +13,7 @@ Same method as ``notebooks/03_saa.ipynb`` (see it for the explanations and the c
 5. Cash is added to reach the target volatility of the profile.
 
 All figures are annualised (mu x 12, Sigma x 12). No Streamlit import here.
+The risk measures (volatility, risk contributions, max drawdown) are in ``risk.py``.
 """
 
 from pathlib import Path
@@ -21,6 +22,8 @@ import numpy as np
 import pandas as pd
 from pypfopt.risk_models import CovarianceShrinkage
 from scipy.optimize import brentq, minimize
+
+from src import risk
 
 DATA_FILE = Path(__file__).resolve().parents[1] / "data" / "clean" / "monthly_returns.csv"
 
@@ -87,28 +90,12 @@ def ledoit_wolf(R):
     return cs.ledoit_wolf(shrinkage_target="constant_correlation")
 
 
-def port_vol(w, S):
-    """Portfolio volatility sqrt(w' S w); cash is not in S."""
-    return float(np.sqrt(w @ S @ w))
-
-
-def rel_rc(x, S):
-    """Relative risk contributions RC_i = x_i (S x)_i / (x' S x), they sum to 1 (LN5)."""
-    return x * (S @ x) / (x @ S @ x)
-
-
 def risk_budgeting(S, b):
     """Risk budgeting (LN5): y* = argmin 1/2 y'Sy - sum b_i ln y_i, then x = y* / sum(y*)."""
     S, b = np.asarray(S), np.asarray(b)
     res = minimize(lambda y: 0.5 * y @ S @ y - b @ np.log(y), np.ones(len(b)) / len(b),
                    jac=lambda y: S @ y - b / y, bounds=[(1e-10, None)] * len(b), tol=1e-14)
     return res.x / res.x.sum()
-
-
-def max_drawdown(r):
-    """Largest fall from a peak of the cumulative wealth (start at 1)."""
-    wealth = (1 + r).cumprod()
-    return (wealth / np.maximum(wealth.cummax(), 1) - 1).min()
 
 
 def build_saa(cur, data=None):
@@ -132,8 +119,8 @@ def build_saa(cur, data=None):
     for p in PROFILES:
         opt = [c for c in CLASSES if TARGETS.loc[p, c] > 0 and c not in FIXED[p]]   # optimised classes
         fixed = sum(FIXED[p].values())
-        budgets = rel_rc(TARGETS.loc[p, opt], Sigma.loc[opt, opt])     # risk budgets of the target portfolio
-        target_vol[p] = port_vol(TARGETS.loc[p, CLASSES], Sigma)        # target volatility
+        budgets = risk.risk_contributions(TARGETS.loc[p, opt], Sigma.loc[opt, opt])   # risk budgets of the target portfolio
+        target_vol[p] = risk.portfolio_vol(TARGETS.loc[p, CLASSES], Sigma)            # target volatility
         x_rb = pd.Series(risk_budgeting(Sigma.loc[opt, opt], budgets), index=opt)
 
         def with_k(k):   # k x_RB on the optimised classes + weights set by hand
@@ -144,15 +131,15 @@ def build_saa(cur, data=None):
             return w
 
         if fixed == 0:
-            k = min(1.0, target_vol[p] / port_vol(with_k(1), Sigma))
+            k = min(1.0, target_vol[p] / risk.portfolio_vol(with_k(1), Sigma))
         else:
-            k = brentq(lambda k: port_vol(with_k(k), Sigma) - target_vol[p], 0, 1 - fixed)
+            k = brentq(lambda k: risk.portfolio_vol(with_k(k), Sigma) - target_vol[p], 0, 1 - fixed)
         W[p] = pd.concat([pd.Series({"Cash": 1 - fixed - k}), with_k(k)])
     W = pd.DataFrame(W).T
 
     line_w = W[CLASSES] @ A.T
-    risk_classes = pd.DataFrame({p: rel_rc(W.loc[p, CLASSES], Sigma) for p in PROFILES}).T
-    risk_lines = pd.DataFrame({p: rel_rc(line_w.loc[p], S_lines) for p in PROFILES}).T
+    risk_classes = pd.DataFrame({p: risk.risk_contributions(W.loc[p, CLASSES], Sigma) for p in PROFILES}).T
+    risk_lines = pd.DataFrame({p: risk.risk_contributions(line_w.loc[p], S_lines) for p in PROFILES}).T
     line_w.insert(0, "Cash", W["Cash"])
     risk_classes.insert(0, "Cash", 0.0)
     risk_lines.insert(0, "Cash", 0.0)
@@ -161,7 +148,7 @@ def build_saa(cur, data=None):
     stats = pd.DataFrame({
         "annualised return": 12 * history.mean(),
         "realised vol": history.std() * np.sqrt(12),
-        "max drawdown": history.apply(max_drawdown),
+        "max drawdown": history.apply(risk.max_drawdown),
         "2008": (1 + history.loc["2008"]).prod() - 1,
         "March 2020": history.loc[pd.Period("2020-03", "M")],
         "2022": (1 + history.loc["2022"]).prod() - 1,
