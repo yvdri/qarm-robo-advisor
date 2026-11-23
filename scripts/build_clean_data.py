@@ -1,30 +1,6 @@
-"""Builds the project's clean data files from the raw files.
+"""Build the clean monthly files of data/clean/ from the raw files of data/raw/ (see the Data section of the README).
 
 Run from the repository root:  python scripts/build_clean_data.py
-
-Inputs (never modified):
-- data/raw/datastream.xlsx               : total return indices, gold, GSCI, FX, US T-bill
-- data/raw/sp500tr_datastream.xlsx       : S&P 500 Total Return (Datastream), daily
-- data/raw/sp500_sector_weights_macromicro.xlsx : weights of the 11 S&P 500 sectors (MacroMicro), month end, in %
-- data/raw/snb_money_market_monthly.csv  : SARON (SNB), end-of-month value, % p.a.
-- data/raw/ecb_euribor_3m_monthly.csv    : 3-month EURIBOR (ECB), monthly average of daily fixings, % p.a.
-
-Outputs (in data/clean/):
-- monthly_prices.csv   : month-end level of each series, original currency (rates in % p.a.)
-- monthly_returns.csv  : monthly returns R_t = P_t / P_{t-1} - 1, from 2001-11 to 2026-10,
-                         original currency, plus the cash returns in USD (T-bill), CHF (SARON)
-                         and EUR (EURIBOR 3M) and the USD FX returns
-- series.csv           : one row per series: name, ticker, index, asset class, currency
-- sp500_sector_weights.csv : weight of each S&P 500 sector at month end (fractions, each row sums to 1),
-                         same column names as the sectors in monthly_returns.csv, from 2000-01 to 2026-10
-
-Cleaning (each step fixes an issue found when exploring the raw data):
-- "NA" (text) -> missing value; #ERROR column and duplicate EPRA column ignored;
-- first gold value stored as a date by Excel -> turned back into a number;
-- levels <= 0 -> missing value (High Yield, 1990);
-- last level of each month; month in progress (2026-11) excluded.
-
-Cash return of month t = annual rate at the end of month t-1 / 1200 (for EURIBOR: average of month t-1).
 """
 
 from pathlib import Path
@@ -39,7 +15,7 @@ SNB = ROOT / "data" / "raw" / "snb_money_market_monthly.csv"
 ECB = ROOT / "data" / "raw" / "ecb_euribor_3m_monthly.csv"
 OUT = ROOT / "data" / "clean"
 
-START, END = "2001-11", "2026-10"   # common period chosen in the EDA
+START, END = "2001-11", "2026-10"   # common period chosen in the EDA, month in progress excluded
 
 SERIES = [   # start of the Datastream description, name, ticker, index, asset class, currency
     ("S&P500 ES ENERGY", "US Energy Sector", "SP5EENE", "S&P 500 Energy", "US Sectors", "USD"),
@@ -77,87 +53,76 @@ SERIES = [   # start of the Datastream description, name, ticker, index, asset c
     ("US $ TO EURO", "USD per EUR", "USEURSP", "US dollar per euro", "FX", "-"),
     ("US TREASURY BILL RATE", "US T-Bill 3M Rate (%)", "USGBILL3", "US Treasury bill 3 months", "Rates", "USD"),
 ]
+RATES_FX = ["CHF per USD", "USD per EUR", "US T-Bill 3M Rate (%)", "SARON Rate (%)", "EURIBOR 3M Rate (%)"]
 
-
-def to_number(v):
-    """Datastream cell -> number. "NA" -> NaN; a number that Excel read as a date
-    (gold, 1968) becomes its Excel serial number again, which is the original value."""
-    if isinstance(v, pd.Timestamp) or hasattr(v, "year"):
-        return (pd.Timestamp(v) - pd.Timestamp("1899-12-30")) / pd.Timedelta(days=1)
-    return pd.to_numeric(v, errors="coerce")
-
-
-def read_sheet(name, path=RAW):
-    df = pd.read_excel(path, sheet_name=name, header=0, index_col=0)
-    df.index = pd.to_datetime(df.index, errors="coerce")
-    df = df[df.index.notna()]
-    return df.apply(lambda col: col.map(to_number))
-
-
-def month_end(index):
-    """Monthly labels "2001-11" -> month-end timestamps, to match the Datastream index."""
-    return pd.PeriodIndex(index, freq="M").to_timestamp(how="end").normalize()
-
-
-# 1. Read every sheet and keep one column per known series
-sheets = pd.ExcelFile(RAW).sheet_names
-cols = {}
-for sh in sheets:
-    df = read_sheet(sh)
-    for desc in df.columns:
-        for start, name, *_ in SERIES:
-            if str(desc).startswith(start) and name not in cols:   # first occurrence: duplicate EPRA ignored
-                cols[name] = df[desc]
-missing = [s[1] for s in SERIES if s[1] not in cols]
-assert not missing, f"Series not found: {missing}"
-
-daily = pd.DataFrame(cols).sort_index()
-RATES_FX = ["CHF per USD", "USD per EUR", "US T-Bill 3M Rate (%)"]   # a rate can be 0 (T-bill, 2015)
-levels = [c for c in daily.columns if c not in RATES_FX]
-daily[levels] = daily[levels].mask(daily[levels] <= 0)          # impossible levels -> NaN
-
-# 2. Month end, month in progress excluded
-prices = daily.resample("ME").last().loc[:END]
-
-# 3. S&P 500 TR (Datastream, separate workbook with one series), same month-end rule
-sp = read_sheet("Sheet1", SP).iloc[:, 0]
-prices.insert(0, "US Large Cap Equity", sp.resample("ME").last().reindex(prices.index))
-
-# 4. CHF and EUR short rates (SNB and ECB files, as downloaded by scripts/download_rates.py)
-snb = pd.read_csv(SNB, sep=";", skiprows=3)
-saron = snb[snb["D0"] == "SARON"].set_index("Date")["Value"].astype(float)
-saron.index = month_end(saron.index)
-ecb = pd.read_csv(ECB, usecols=["TIME_PERIOD", "OBS_VALUE"]).set_index("TIME_PERIOD")["OBS_VALUE"].astype(float)
-ecb.index = month_end(ecb.index)
-prices["SARON Rate (%)"] = saron.reindex(prices.index)
-prices["EURIBOR 3M Rate (%)"] = ecb.reindex(prices.index)
-RATES_FX += ["SARON Rate (%)", "EURIBOR 3M Rate (%)"]
-
-# 5. Monthly returns over the common period
-indices = [c for c in prices.columns if c not in RATES_FX]
-ret = prices[indices].pct_change(fill_method=None)
-ret["USD Cash (T-Bill)"] = prices["US T-Bill 3M Rate (%)"].shift(1) / 1200   # previous month's rate
-ret["CHF Cash (SARON)"] = prices["SARON Rate (%)"].shift(1) / 1200
-ret["EUR Cash (EURIBOR 3M)"] = prices["EURIBOR 3M Rate (%)"].shift(1) / 1200
-ret["USD in CHF (FX return)"] = prices["CHF per USD"].pct_change(fill_method=None)        # change in the CHF price of 1 USD
-ret["USD in EUR (FX return)"] = (1 / prices["USD per EUR"]).pct_change(fill_method=None)  # same in EUR (inverted series)
-ret = ret.loc[START:END]
-assert not ret.isna().any().any(), ret.columns[ret.isna().any()].tolist()
-
-# 6. S&P 500 sector weights (MacroMicro): 3 lines of source information, then the header row
 MACROMICRO = {"Energy": "US Energy Sector", "Materials": "US Materials Sector", "Industrials": "US Industrials Sector",
               "Consumer Discretionary": "US Consumer Discretionary Sector", "Consumer Staples": "US Consumer Staples Sector",
               "Healthcare": "US Health Care Sector", "Financials": "US Financials Sector",
               "Information Technology": "US Information Technology Sector",
               "Communication Services": "US Communication Services Sector", "Utilities": "US Utilities Sector",
               "Real Estate": "US Real Estate Sector"}
+
+
+# Datastream cell -> number: "NA" -> NaN, and the first gold value (1968), read by Excel as a date, back to its number
+def to_number(v):
+    if hasattr(v, "year"):
+        return (pd.Timestamp(v) - pd.Timestamp("1899-12-30")) / pd.Timedelta(days=1)
+    return pd.to_numeric(v, errors="coerce")
+
+
+def read_sheet(name, path=RAW):
+    df = pd.read_excel(path, sheet_name=name, index_col=0)
+    df.index = pd.to_datetime(df.index, errors="coerce")
+    return df[df.index.notna()].apply(lambda col: col.map(to_number))
+
+
+# Monthly labels "2001-11" -> month-end dates, as in the Datastream index
+def month_end(index):
+    return pd.PeriodIndex(index, freq="M").to_timestamp(how="end").normalize()
+
+
+# Compute the daily levels: one column per series (first match, so the duplicate EPRA and the #ERROR column are ignored)
+cols = {}
+for sheet in pd.ExcelFile(RAW).sheet_names:
+    df = read_sheet(sheet)
+    for desc in df.columns:
+        for start, name, *_ in SERIES:
+            if str(desc).startswith(start) and name not in cols:
+                cols[name] = df[desc]
+assert len(cols) == len(SERIES), [s[1] for s in SERIES if s[1] not in cols]
+
+daily = pd.DataFrame(cols).sort_index()
+levels = [c for c in daily.columns if c not in RATES_FX]   # a rate can be 0 (T-bill, 2015)
+daily[levels] = daily[levels].mask(daily[levels] <= 0)    # impossible levels (High Yield, 1990) -> NaN
+
+# Compute the month-end levels, with the S&P 500 TR (separate workbook) and the CHF and EUR short rates
+prices = daily.resample("ME").last().loc[:END]
+sp = read_sheet("Sheet1", SP).iloc[:, 0]
+prices.insert(0, "US Large Cap Equity", sp.resample("ME").last().reindex(prices.index))
+
+snb = pd.read_csv(SNB, sep=";", skiprows=3)
+saron = snb[snb["D0"] == "SARON"].set_index("Date")["Value"].astype(float)   # end-of-month value
+ecb = pd.read_csv(ECB, usecols=["TIME_PERIOD", "OBS_VALUE"]).set_index("TIME_PERIOD")["OBS_VALUE"].astype(float)   # monthly average
+prices["SARON Rate (%)"] = saron.set_axis(month_end(saron.index)).reindex(prices.index)
+prices["EURIBOR 3M Rate (%)"] = ecb.set_axis(month_end(ecb.index)).reindex(prices.index)
+
+# Compute the monthly returns; cash return of month t = annual rate of month t-1 / 1200; USD FX = change of the price of 1 USD
+ret = prices.drop(columns=RATES_FX).pct_change(fill_method=None)
+ret["USD Cash (T-Bill)"] = prices["US T-Bill 3M Rate (%)"].shift(1) / 1200
+ret["CHF Cash (SARON)"] = prices["SARON Rate (%)"].shift(1) / 1200
+ret["EUR Cash (EURIBOR 3M)"] = prices["EURIBOR 3M Rate (%)"].shift(1) / 1200
+ret["USD in CHF (FX return)"] = prices["CHF per USD"].pct_change(fill_method=None)
+ret["USD in EUR (FX return)"] = (1 / prices["USD per EUR"]).pct_change(fill_method=None)
+ret = ret.loc[START:END]
+assert not ret.isna().any().any(), ret.columns[ret.isna().any()].tolist()
+
+# Compute the S&P 500 sector weights (MacroMicro: 3 lines of source information, then the header), rows summing to 1
 weights = pd.read_excel(WEIGHTS, header=3, index_col=0)[list(MACROMICRO)].rename(columns=MACROMICRO)
 weights.index = month_end(weights.index)
-weights = weights.loc[:END].div(weights.sum(axis=1), axis=0)   # displayed totals 99.98 to 100.56 (rounding) -> sum 1
+weights = weights.loc[:END].div(weights.sum(axis=1), axis=0)   # displayed totals 99.98 to 100.56 (rounding)
 assert not weights.isna().any().any() and (weights >= 0).all().all()
 
-# 7. Write
-OUT.mkdir(parents=True, exist_ok=True)
+# Write the clean files
 meta = pd.DataFrame(
     [("US Large Cap Equity", "S&P 500 TR (1970) (Datastream)", "S&P 500 Total Return", "Equity", "USD")]
     + [s[1:] for s in SERIES]
@@ -165,12 +130,12 @@ meta = pd.DataFrame(
        ("EURIBOR 3M Rate (%)", "EURIBOR3MD_ (ECB)", "3-month EURIBOR, monthly average", "Rates", "EUR")],
     columns=["name", "ticker", "index", "asset_class", "currency"],
 )
-prices.index.name = ret.index.name = "date"
+OUT.mkdir(parents=True, exist_ok=True)
+prices.index.name = ret.index.name = weights.index.name = "date"
 prices.to_csv(OUT / "monthly_prices.csv", float_format="%.6f")
 ret.to_csv(OUT / "monthly_returns.csv", float_format="%.8f")
 meta.to_csv(OUT / "series.csv", index=False)
-weights.index.name = "date"
 weights.to_csv(OUT / "sp500_sector_weights.csv", float_format="%.6f")
-print(f"monthly_prices.csv : {prices.shape[0]} months x {prices.shape[1]} series ({prices.index[0]:%Y-%m} → {prices.index[-1]:%Y-%m})")
-print(f"monthly_returns.csv : {ret.shape[0]} months x {ret.shape[1]} columns ({START} → {END}), no missing value")
-print(f"sp500_sector_weights.csv : {weights.shape[0]} months x {weights.shape[1]} sectors ({weights.index[0]:%Y-%m} → {weights.index[-1]:%Y-%m})")
+print(f"monthly_prices.csv: {prices.shape[0]} months x {prices.shape[1]} series")
+print(f"monthly_returns.csv: {ret.shape[0]} months x {ret.shape[1]} columns ({START} to {END}), no missing value")
+print(f"sp500_sector_weights.csv: {weights.shape[0]} months x {weights.shape[1]} sectors")
