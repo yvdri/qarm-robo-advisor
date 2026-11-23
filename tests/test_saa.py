@@ -20,10 +20,30 @@ def test_weights_sum_to_one(results, cur):
 
 
 @pytest.mark.parametrize("cur", saa.CURRENCIES)
-def test_target_portfolios_are_recovered(results, cur):
-    """Budgets come from the target portfolio, so risk budgeting must give it back."""
-    w = results[cur]["weights"][["Cash"] + saa.CLASSES]
-    assert np.allclose(w.values, saa.TARGETS.values, atol=1e-6)
+def test_volatility_reaches_the_target(results, cur):
+    """Cash is added until the volatility equals the target of the profile (reachable in the three currencies)."""
+    res = results[cur]
+    x = res["line_weights"].drop(columns="Cash")
+    vol = [np.sqrt(x.loc[p] @ res["S_lines"] @ x.loc[p]) for p in saa.PROFILES]
+    assert np.allclose(vol, saa.TARGET_VOL.values)
+    assert (res["weights"] >= -1e-9).all().all()
+
+
+@pytest.mark.parametrize("cur", saa.CURRENCIES)
+def test_risk_contributions_match_the_budgets(results, cur):
+    """Without weights set by hand, the risk contributions of the classes are the budgets (cash has no risk)."""
+    rc = results[cur]["risk_classes"][saa.CLASSES]
+    for p in ["Conservative", "Balanced"]:
+        assert np.allclose(rc.loc[p], saa.BUDGETS.loc[p], atol=1e-6)
+
+
+@pytest.mark.parametrize("cur", saa.CURRENCIES)
+def test_alternatives_have_equal_risk_contributions(results, cur):
+    """ERC inside the alternatives: gold, commodities and real estate carry the same risk in the class."""
+    res = results[cur]
+    w = res["A"].loc[saa.ALTERNATIVES, "Alternatives"]
+    rc = risk.risk_contributions(w.values, res["S_lines"].loc[saa.ALTERNATIVES, saa.ALTERNATIVES].values)
+    assert np.allclose(rc, 1 / 3, atol=1e-6)
 
 
 @pytest.mark.parametrize("cur", saa.CURRENCIES)
@@ -65,3 +85,37 @@ def test_ledoit_wolf_covariance_is_symmetric_positive_definite():
     S = saa.ledoit_wolf(R)
     assert np.allclose(S, S.T)
     assert np.linalg.eigvalsh(S.values).min() > 0
+
+
+@pytest.mark.parametrize("cur", saa.CURRENCIES)
+def test_us_line_is_shown_once(results, cur):
+    """The 11 sectors are held but shown as one line "US Large Cap Equity", everywhere the pages and Black-Litterman read."""
+    res = results[cur]
+    for lines in [res["line_weights"].columns, res["risk_lines"].columns, res["S_lines"].columns, res["A"].index, res["returns"].columns]:
+        assert saa.US_LINE in lines
+        assert not set(saa.SECTORS) & set(lines)
+    assert np.isclose(res["us_weights"].sum(), 1)
+
+
+@pytest.mark.parametrize("cur", saa.CURRENCIES)
+def test_shown_covariance_gives_the_target_vol(results, cur):
+    """S_lines = G' Sigma G: the lines shown give the same volatility as the classes."""
+    res = results[cur]
+    x = res["line_weights"].drop(columns="Cash")
+    for p in saa.PROFILES:
+        assert np.isclose(np.sqrt(x.loc[p] @ res["S_lines"] @ x.loc[p]), res["target_vol"][p])
+
+
+@pytest.mark.parametrize("cur", saa.CURRENCIES)
+def test_risk_of_lines_adds_up_to_classes(results, cur):
+    res = results[cur]
+    in_class = (res["A"] > 0).astype(float)
+    assert np.allclose(res["risk_lines"].drop(columns="Cash") @ in_class, res["risk_classes"][saa.CLASSES])
+
+
+def test_history_of_us_line_follows_sp500():
+    """With each month's sector weights, the US line replicates the S&P 500 TR (no hindsight)."""
+    data = saa.load_returns()
+    R = saa.history_returns(data[saa.SECTORS], saa.load_sector_weights())
+    gap = R[saa.US_LINE] - data[saa.US_LINE]
+    assert gap.std() * np.sqrt(12) < 0.001   # tracking error below 0.1% a year

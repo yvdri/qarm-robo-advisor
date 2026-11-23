@@ -1,19 +1,7 @@
-"""Strategic asset allocation (SAA) by risk budgeting, with a target volatility.
+"""SAA by risk budgeting with a target volatility: same steps as notebooks/03_saa.ipynb (see it for the explanations).
 
-Same method as ``notebooks/03_saa.ipynb`` (see it for the explanations and the checks):
-
-1. Monthly returns of the 11 lines in the client's currency (USD, CHF or EUR), without
-   currency hedging; a CHF or EUR client also holds its local 7-10Y government bonds.
-2. Four asset classes (equity, government bonds, credit, alternatives); each class is a
-   basket of lines with fixed weights (matrix A).
-3. Ledoit-Wolf covariance of the lines (constant-correlation target, LN3), then
-   Sigma_classes = A' Sigma_lines A.
-4. For each profile, the risk budgets are the risk contributions of its target portfolio,
-   and risk budgeting (LN5) gives the risky weights x_RB.
-5. Cash is added to reach the target volatility of the profile.
-
-All figures are annualised (mu x 12, Sigma x 12). No Streamlit import here.
-The risk measures (volatility, risk contributions, max drawdown) are in ``risk.py``.
+Fixed risk budgets on 4 asset classes per profile (LN5), cash to reach the target volatility. The 11 S&P 500 sectors
+are held, but every result shows them as one line "US Large Cap Equity". All figures are annualised.
 """
 
 from pathlib import Path
@@ -26,126 +14,144 @@ from scipy.optimize import brentq, minimize
 from src import risk
 
 DATA_FILE = Path(__file__).resolve().parents[1] / "data" / "clean" / "monthly_returns.csv"
+WEIGHTS_FILE = DATA_FILE.with_name("sp500_sector_weights.csv")
 
 CURRENCIES = ["USD", "CHF", "EUR"]
 PROFILES = ["Conservative", "Balanced", "Dynamic"]
 CLASSES = ["Equity", "Gov. Bonds", "Credit", "Alternatives"]
 
-USD_LINES = ["US Large Cap Equity", "Europe Equity", "Japan Equity", "Emerging Markets Equity", "US Small Cap Equity",
-             "US Treasuries 7-10Y",
-             "US IG Corporate Bonds", "US High Yield Bonds",
-             "Gold", "Commodities", "Global Real Estate"]
-FX = {"CHF": "USD in CHF (FX return)", "EUR": "USD in EUR (FX return)"}          # change in the price of 1 USD
-LOCAL_BONDS = {"CHF": "Swiss Gov Bonds 7-10Y", "EUR": "Euro Gov Bonds 7-10Y"}   # already in the client's currency
-CASH = {"USD": "USD Cash (T-Bill)", "CHF": "CHF Cash (SARON)", "EUR": "EUR Cash (EURIBOR 3M)"}
-LOCAL_SHARE = 0.5   # share of local government bonds in the Gov. Bonds class (CHF and EUR clients)
+US_LINE = "US Large Cap Equity"
+SECTORS = ["US Energy Sector", "US Materials Sector", "US Industrials Sector", "US Consumer Discretionary Sector",
+           "US Consumer Staples Sector", "US Health Care Sector", "US Financials Sector", "US Information Technology Sector",
+           "US Communication Services Sector", "US Utilities Sector", "US Real Estate Sector"]
+ALTERNATIVES = ["Gold", "Commodities", "Global Real Estate"]
+USD_LINES = SECTORS + ["Europe Equity", "Japan Equity", "Emerging Markets Equity", "US Small Cap Equity",
+                       "US Treasuries 7-10Y", "US IG Corporate Bonds", "US High Yield Bonds"] + ALTERNATIVES
 
-# Target portfolio of each profile, in % of the total (cash + 4 classes)
-TARGETS = pd.DataFrame(
-    [[20, 20, 30, 25, 5],
-     [10, 40, 15, 25, 10],
-     [5, 70, 5, 10, 10]],
-    index=PROFILES, columns=["Cash"] + CLASSES) / 100
-# Weights set by hand, outside the optimisation (too small for a stable risk contribution)
+FX = {"CHF": "USD in CHF (FX return)", "EUR": "USD in EUR (FX return)"}
+LOCAL_BONDS = {"CHF": "Swiss Gov Bonds 7-10Y", "EUR": "Euro Gov Bonds 7-10Y"}
+CASH = {"USD": "USD Cash (T-Bill)", "CHF": "CHF Cash (SARON)", "EUR": "EUR Cash (EURIBOR 3M)"}
+
+# Float-adjusted market caps (USD millions), MSCI factsheets of 30 Oct 2026
+ACWI_CAP, ACWI_IMI_CAP = 100_900_111.81, 112_785_959.87
+EQUITY_CAPS = pd.Series({US_LINE: 0.6463 * ACWI_CAP, "Europe Equity": 13_716_143.25, "Japan Equity": 0.0508 * ACWI_CAP,
+                         "Emerging Markets Equity": 11_288_377.65,
+                         "US Small Cap Equity": 0.6351 * ACWI_IMI_CAP - 0.6463 * ACWI_CAP})
+
+# Risk budgets of each profile (share of the risk of each class), weights set by hand, target volatilities
+BUDGETS = pd.DataFrame([[0.45, 0.20, 0.25, 0.10],
+                        [0.70, 0.05, 0.15, 0.10],
+                        [0.90, np.nan, 0.04, 0.06]], index=PROFILES, columns=CLASSES)
 FIXED = {"Conservative": {}, "Balanced": {}, "Dynamic": {"Gov. Bonds": 0.05}}
+TARGET_VOL = pd.Series([0.05, 0.08, 0.11], index=PROFILES)
 
 
 def load_returns(path=DATA_FILE):
-    """Clean monthly returns (one row per month, one column per series)."""
     data = pd.read_csv(path, index_col="date", parse_dates=True)
     data.index = data.index.to_period("M")
     return data
 
 
-def client_returns(data, cur):
-    """Monthly returns of the lines and of cash in the client's currency (no hedging).
+def load_sector_weights(path=WEIGHTS_FILE):
+    w = pd.read_csv(path, index_col="date", parse_dates=True)[SECTORS]
+    w.index = w.index.to_period("M")
+    return w.div(w.sum(axis=1), axis=0)   # the file is rounded to 6 decimals
 
-    r^client_t = (1 + r^USD_t)(1 + fx_t) - 1, fx_t = change in the price of 1 USD in the client's currency.
-    """
+
+# Returns of the lines and of cash in the client's currency (no hedging)
+def client_returns(data, cur):
     R = data[USD_LINES]
     if cur != "USD":
         R = (1 + R).mul(1 + data[FX[cur]], axis=0) - 1
-        R.insert(5, LOCAL_BONDS[cur], data[LOCAL_BONDS[cur]])
+        R.insert(R.columns.get_loc("US Treasuries 7-10Y"), LOCAL_BONDS[cur], data[LOCAL_BONDS[cur]])
     return R, data[CASH[cur]]
 
 
-def class_weights(lines, cur):
-    """Matrix A: weight of each line inside its class (one column per class, each sums to 1)."""
-    acwi = pd.Series({"US Large Cap Equity": 64, "Europe Equity": 15, "Japan Equity": 5, "Emerging Markets Equity": 10})
-    equity = pd.concat([0.965 * acwi / acwi.sum(), pd.Series({"US Small Cap Equity": 0.035})])
-    A = pd.DataFrame(0.0, index=lines, columns=CLASSES)
-    A.loc[equity.index, "Equity"] = equity
-    if cur == "USD":
-        A.loc["US Treasuries 7-10Y", "Gov. Bonds"] = 1.0
-    else:
-        A.loc[[LOCAL_BONDS[cur], "US Treasuries 7-10Y"], "Gov. Bonds"] = [LOCAL_SHARE, 1 - LOCAL_SHARE]
-    A.loc[["US IG Corporate Bonds", "US High Yield Bonds"], "Credit"] = [0.80, 0.20]
-    A.loc[["Gold", "Commodities", "Global Real Estate"], "Alternatives"] = [0.70, 0.15, 0.15]
-    return A
-
-
+# Annualised Ledoit-Wolf covariance, constant correlation target (LN3)
 def ledoit_wolf(R):
-    """Annualised Ledoit-Wolf covariance, constant-correlation target (LN3)."""
     cs = CovarianceShrinkage(R, returns_data=True, frequency=12)
     return cs.ledoit_wolf(shrinkage_target="constant_correlation")
 
 
-def risk_budgeting(S, b):
-    """Risk budgeting (LN5): y* = argmin 1/2 y'Sy - sum b_i ln y_i, then x = y* / sum(y*)."""
-    S, b = np.asarray(S), np.asarray(b)
-    res = minimize(lambda y: 0.5 * y @ S @ y - b @ np.log(y), np.ones(len(b)) / len(b),
-                   jac=lambda y: S @ y - b / y, bounds=[(1e-10, None)] * len(b), tol=1e-14)
+# Risk budgeting (LN5): min 1/2 y'Σy - b'ln(y), then rescale the weights so that they sum to 1
+def QP(y, sigma, b):
+    return 0.5 * y.T @ sigma @ y - b @ np.log(y)
+
+
+def risk_budgeting(sigma, b):
+    sigma, b = np.asarray(sigma), np.asarray(b)
+    res = minimize(QP, np.ones(len(b)) / len(b), args=(sigma, b), bounds=[(1e-10, None)] * len(b), tol=1e-14)
     return res.x / res.x.sum()
 
 
-def build_saa(cur, data=None):
-    """SAA of the three profiles for one currency.
+# Matrix A: weight of each line inside its class
+def class_weights(lines, cur, us_weights, cov_lines):
+    equity = EQUITY_CAPS / EQUITY_CAPS.sum()
+    A = pd.DataFrame(0.0, index=lines, columns=CLASSES)
+    A.loc[SECTORS, "Equity"] = equity[US_LINE] * us_weights[SECTORS].values
+    A.loc[equity.index[1:], "Equity"] = equity[1:]
+    if cur == "USD":
+        A.loc["US Treasuries 7-10Y", "Gov. Bonds"] = 1.0
+    else:
+        A.loc[[LOCAL_BONDS[cur], "US Treasuries 7-10Y"], "Gov. Bonds"] = 0.5
+    A.loc[["US IG Corporate Bonds", "US High Yield Bonds"], "Credit"] = [0.80, 0.20]
+    A.loc[ALTERNATIVES, "Alternatives"] = risk_budgeting(cov_lines.loc[ALTERNATIVES, ALTERNATIVES], np.ones(3) / 3)
+    return A
 
-    Returns a dict of tables (rows = profiles unless stated):
-    - weights: cash + 4 classes, sums to 1;  line_weights: cash + each line;
-    - target_vol: target volatility of each profile;  class_vol: volatility of each class;
-    - risk_classes, risk_lines: relative risk contributions (cash has 0);
-    - stats: historical performance of TODAY's portfolio (not a backtest);
-    - history: monthly returns of today's portfolio (columns = profiles);
-    - line_class: asset class of each line (Series, cash included);
-    - for Black-Litterman: S_lines (covariance of the lines), mu_hat (historical mean of each line),
-      rf (cash rate), A (weight of each line in each class) and returns (monthly returns of the lines).
-    """
+
+# Show the 11 sectors as one line (columns = lines)
+def by_line(df):
+    out = df.drop(columns=SECTORS)
+    out.insert(0, US_LINE, df[SECTORS].sum(axis=1))
+    return out
+
+
+# Monthly returns of the lines shown, the US line with the sector weights of the time (end of the previous month)
+def history_returns(R, sector_weights):
+    w = sector_weights.shift(1).reindex(R.index)
+    return by_line(R).assign(**{US_LINE: (R[SECTORS] * w).sum(axis=1)})
+
+
+def build_saa(cur, data=None, sector_weights=None):
     data = load_returns() if data is None else data
-    R, r_cash = client_returns(data, cur)
-    A = class_weights(R.columns, cur)
-    S_lines = ledoit_wolf(R)
-    Sigma = A.T @ S_lines @ A
+    sector_weights = load_sector_weights() if sector_weights is None else sector_weights
+    us_weights = sector_weights.iloc[-1]   # today's S&P 500 sector weights
 
-    W, target_vol = {}, {}
+    # Lines held (11 sectors), covariance of the lines and of the classes
+    R_held, r_cash = client_returns(data, cur)
+    cov_held = ledoit_wolf(R_held)
+    A_held = class_weights(R_held.columns, cur, us_weights, cov_held)
+    cov_matrix = A_held.T @ cov_held @ A_held
+
+    # Lines shown (one US line): G gives the weight of each line held in each line shown
+    d = pd.Series(1.0, index=R_held.columns)
+    d[SECTORS] = us_weights[SECTORS]
+    G = by_line(pd.DataFrame(np.diag(d), index=R_held.columns, columns=R_held.columns))
+    S_lines = G.T @ cov_held @ G
+    A = by_line(A_held.T).T
+    R = history_returns(R_held, sector_weights)
+
+    # Risk budgeting on the classes of each profile, then cash to reach the target volatility
+    W = {}
     for p in PROFILES:
-        opt = [c for c in CLASSES if TARGETS.loc[p, c] > 0 and c not in FIXED[p]]   # optimised classes
-        fixed = sum(FIXED[p].values())
-        budgets = risk.risk_contributions(TARGETS.loc[p, opt], Sigma.loc[opt, opt])   # risk budgets of the target portfolio
-        target_vol[p] = risk.portfolio_vol(TARGETS.loc[p, CLASSES], Sigma)            # target volatility
-        x_rb = pd.Series(risk_budgeting(Sigma.loc[opt, opt], budgets), index=opt)
-
-        def with_k(k):   # k x_RB on the optimised classes + weights set by hand
-            w = pd.Series(0.0, index=CLASSES)
-            w[opt] = k * x_rb
-            for c, v in FIXED[p].items():
-                w[c] = v
-            return w
-
-        if fixed == 0:
-            k = min(1.0, target_vol[p] / risk.portfolio_vol(with_k(1), Sigma))
-        else:
-            k = brentq(lambda k: risk.portfolio_vol(with_k(k), Sigma) - target_vol[p], 0, 1 - fixed)
-        W[p] = pd.concat([pd.Series({"Cash": 1 - fixed - k}), with_k(k)])
+        opt = [c for c in CLASSES if c not in FIXED[p]]
+        x = pd.Series(risk_budgeting(cov_matrix.loc[opt, opt], BUDGETS.loc[p, opt]), index=opt).reindex(CLASSES, fill_value=0.0)
+        x_fixed = pd.Series(FIXED[p], index=CLASSES).fillna(0.0)
+        k_max = 1 - x_fixed.sum()
+        vol_gap = lambda k: risk.portfolio_vol(k * x + x_fixed, cov_matrix) - TARGET_VOL[p]
+        k = k_max if vol_gap(k_max) <= 0 else brentq(vol_gap, 0, k_max)   # no leverage: target out of reach -> no cash
+        W[p] = pd.concat([pd.Series({"Cash": k_max - k}), k * x + x_fixed])
     W = pd.DataFrame(W).T
 
+    # Weights and risk contributions of the classes and of the lines (cash has no risk)
     line_w = W[CLASSES] @ A.T
-    risk_classes = pd.DataFrame({p: risk.risk_contributions(W.loc[p, CLASSES], Sigma) for p in PROFILES}).T
+    risk_classes = pd.DataFrame({p: risk.risk_contributions(W.loc[p, CLASSES], cov_matrix) for p in PROFILES}).T
     risk_lines = pd.DataFrame({p: risk.risk_contributions(line_w.loc[p], S_lines) for p in PROFILES}).T
     line_w.insert(0, "Cash", W["Cash"])
     risk_classes.insert(0, "Cash", 0.0)
     risk_lines.insert(0, "Cash", 0.0)
 
+    # History of today's portfolio (not a backtest)
     history = pd.DataFrame({p: R @ line_w.loc[p, R.columns] + W.loc[p, "Cash"] * r_cash for p in PROFILES})
     stats = pd.DataFrame({
         "annualised return": 12 * history.mean(),
@@ -155,10 +161,12 @@ def build_saa(cur, data=None):
         "March 2020": history.loc[pd.Period("2020-03", "M")],
         "2022": (1 + history.loc["2022"]).prod() - 1,
     })
+
     return {
-        "weights": W, "line_weights": line_w, "target_vol": pd.Series(target_vol),
-        "class_vol": pd.Series(np.sqrt(np.diag(Sigma)), index=CLASSES),
+        "weights": W, "line_weights": line_w, "target_vol": TARGET_VOL.copy(), "budgets": BUDGETS.copy(),
+        "class_vol": pd.Series(np.sqrt(np.diag(cov_matrix)), index=CLASSES),
         "risk_classes": risk_classes, "risk_lines": risk_lines, "stats": stats, "history": history,
         "line_class": pd.concat([pd.Series({"Cash": "Cash"}), A.idxmax(axis=1)]),
         "S_lines": S_lines, "mu_hat": 12 * R.mean(), "rf": 12 * r_cash.mean(), "A": A, "returns": R,
+        "us_weights": us_weights,
     }
