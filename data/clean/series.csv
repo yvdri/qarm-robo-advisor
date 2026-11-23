@@ -1,5 +1,5 @@
 name,ticker,index,asset_class,currency
-US Large Cap Equity,^SP500TR (Yahoo),S&P 500 Total Return,Equity,USD
+US Large Cap Equity,S&P 500 TR (1970) (Datastream),S&P 500 Total Return,Equity,USD
 US Energy Sector,SP5EENE,S&P 500 Energy,US Sectors,USD
 US Materials Sector,SP5EMAT,S&P 500 Materials,US Sectors,USD
 US Industrials Sector,SP5EIND,S&P 500 Industrials,US Sectors,USD

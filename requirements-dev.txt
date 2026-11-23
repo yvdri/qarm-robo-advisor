@@ -8,9 +8,6 @@ pytest
 # Raw data: reading the Datastream workbook (scripts/build_clean_data.py)
 openpyxl
 
-# One-off download of the S&P 500 Total Return (scripts/fetch_sp500tr.py)
-yfinance
-
 # Notebooks (notebooks/)
 jupyter
 matplotlib

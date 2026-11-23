@@ -4,7 +4,8 @@ Run from the repository root:  python scripts/build_clean_data.py
 
 Inputs (never modified):
 - data/raw/datastream.xlsx               : total return indices, gold, GSCI, FX, US T-bill
-- data/sp500tr_yahoo.csv                 : S&P 500 Total Return (Yahoo), already monthly
+- data/raw/sp500tr_datastream.xlsx       : S&P 500 Total Return (Datastream), daily
+- data/raw/sp500_sector_weights_macromicro.xlsx : weights of the 11 S&P 500 sectors (MacroMicro), month end, in %
 - data/raw/snb_money_market_monthly.csv  : SARON (SNB), end-of-month value, % p.a.
 - data/raw/ecb_euribor_3m_monthly.csv    : 3-month EURIBOR (ECB), monthly average of daily fixings, % p.a.
 
@@ -14,6 +15,8 @@ Outputs (in data/clean/):
                          original currency, plus the cash returns in USD (T-bill), CHF (SARON)
                          and EUR (EURIBOR 3M) and the USD FX returns
 - series.csv           : one row per series: name, ticker, index, asset class, currency
+- sp500_sector_weights.csv : weight of each S&P 500 sector at month end (fractions, each row sums to 1),
+                         same column names as the sectors in monthly_returns.csv, from 2000-01 to 2026-10
 
 Cleaning (each step fixes an issue found when exploring the raw data):
 - "NA" (text) -> missing value; #ERROR column and duplicate EPRA column ignored;
@@ -30,7 +33,8 @@ import pandas as pd
 
 ROOT = Path(__file__).resolve().parents[1]
 RAW = ROOT / "data" / "raw" / "datastream.xlsx"
-SP = ROOT / "data" / "sp500tr_yahoo.csv"
+SP = ROOT / "data" / "raw" / "sp500tr_datastream.xlsx"
+WEIGHTS = ROOT / "data" / "raw" / "sp500_sector_weights_macromicro.xlsx"
 SNB = ROOT / "data" / "raw" / "snb_money_market_monthly.csv"
 ECB = ROOT / "data" / "raw" / "ecb_euribor_3m_monthly.csv"
 OUT = ROOT / "data" / "clean"
@@ -83,8 +87,8 @@ def to_number(v):
     return pd.to_numeric(v, errors="coerce")
 
 
-def read_sheet(name):
-    df = pd.read_excel(RAW, sheet_name=name, header=0, index_col=0)
+def read_sheet(name, path=RAW):
+    df = pd.read_excel(path, sheet_name=name, header=0, index_col=0)
     df.index = pd.to_datetime(df.index, errors="coerce")
     df = df[df.index.notna()]
     return df.apply(lambda col: col.map(to_number))
@@ -115,9 +119,9 @@ daily[levels] = daily[levels].mask(daily[levels] <= 0)          # impossible lev
 # 2. Month end, month in progress excluded
 prices = daily.resample("ME").last().loc[:END]
 
-# 3. S&P 500 TR (Yahoo), already at month end
-sp = pd.read_csv(SP, parse_dates=["date"], index_col="date")["sp500tr"]
-prices.insert(0, "US Large Cap Equity", sp.reindex(prices.index))
+# 3. S&P 500 TR (Datastream, separate workbook with one series), same month-end rule
+sp = read_sheet("Sheet1", SP).iloc[:, 0]
+prices.insert(0, "US Large Cap Equity", sp.resample("ME").last().reindex(prices.index))
 
 # 4. CHF and EUR short rates (SNB and ECB files, as downloaded by scripts/download_rates.py)
 snb = pd.read_csv(SNB, sep=";", skiprows=3)
@@ -140,10 +144,22 @@ ret["USD in EUR (FX return)"] = (1 / prices["USD per EUR"]).pct_change(fill_meth
 ret = ret.loc[START:END]
 assert not ret.isna().any().any(), ret.columns[ret.isna().any()].tolist()
 
-# 6. Write
+# 6. S&P 500 sector weights (MacroMicro): 3 lines of source information, then the header row
+MACROMICRO = {"Energy": "US Energy Sector", "Materials": "US Materials Sector", "Industrials": "US Industrials Sector",
+              "Consumer Discretionary": "US Consumer Discretionary Sector", "Consumer Staples": "US Consumer Staples Sector",
+              "Healthcare": "US Health Care Sector", "Financials": "US Financials Sector",
+              "Information Technology": "US Information Technology Sector",
+              "Communication Services": "US Communication Services Sector", "Utilities": "US Utilities Sector",
+              "Real Estate": "US Real Estate Sector"}
+weights = pd.read_excel(WEIGHTS, header=3, index_col=0)[list(MACROMICRO)].rename(columns=MACROMICRO)
+weights.index = month_end(weights.index)
+weights = weights.loc[:END].div(weights.sum(axis=1), axis=0)   # displayed totals 99.98 to 100.56 (rounding) -> sum 1
+assert not weights.isna().any().any() and (weights >= 0).all().all()
+
+# 7. Write
 OUT.mkdir(parents=True, exist_ok=True)
 meta = pd.DataFrame(
-    [("US Large Cap Equity", "^SP500TR (Yahoo)", "S&P 500 Total Return", "Equity", "USD")]
+    [("US Large Cap Equity", "S&P 500 TR (1970) (Datastream)", "S&P 500 Total Return", "Equity", "USD")]
     + [s[1:] for s in SERIES]
     + [("SARON Rate (%)", "SARON (SNB)", "Swiss Average Rate Overnight", "Rates", "CHF"),
        ("EURIBOR 3M Rate (%)", "EURIBOR3MD_ (ECB)", "3-month EURIBOR, monthly average", "Rates", "EUR")],
@@ -153,5 +169,8 @@ prices.index.name = ret.index.name = "date"
 prices.to_csv(OUT / "monthly_prices.csv", float_format="%.6f")
 ret.to_csv(OUT / "monthly_returns.csv", float_format="%.8f")
 meta.to_csv(OUT / "series.csv", index=False)
+weights.index.name = "date"
+weights.to_csv(OUT / "sp500_sector_weights.csv", float_format="%.6f")
 print(f"monthly_prices.csv : {prices.shape[0]} months x {prices.shape[1]} series ({prices.index[0]:%Y-%m} → {prices.index[-1]:%Y-%m})")
 print(f"monthly_returns.csv : {ret.shape[0]} months x {ret.shape[1]} columns ({START} → {END}), no missing value")
+print(f"sp500_sector_weights.csv : {weights.shape[0]} months x {weights.shape[1]} sectors ({weights.index[0]:%Y-%m} → {weights.index[-1]:%Y-%m})")
