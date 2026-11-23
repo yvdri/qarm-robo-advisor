@@ -42,8 +42,8 @@ Two layers, and one single source of risk: the covariance.
 Views can never move the portfolio too far from its SAA: the gap is bounded by a **tracking-error budget** specific to the profile.
 
 ```
-Datastream / SNB / ECB / Yahoo → clean monthly returns → returns in the client's currency → Σ̂ (Ledoit-Wolf)
-        → profile (target portfolio → risk budgets, target volatility)
+Datastream / SNB / ECB → clean monthly returns → returns in the client's currency → Σ̂ (Ledoit-Wolf)
+        → profile (fixed risk budgets, target volatility)
         → risky SAA x_RB → mix with cash → SAA x0                          ← built (src/saa.py)
         → prior μ̃ → views → posterior μ̄ → final portfolio x* (TE budget)   ← built (src/black_litterman.py, src/optimization.py)
         → risk analyses and backtest                                        ← to do
@@ -128,17 +128,13 @@ qarm-robo-advisor/
 │   ├── optimization.py     # QP of the lab under constraints, with the tracking-error budget (done)
 │   └── backtest.py         # rolling window, turnover, costs (signatures only)
 ├── data/
-│   ├── raw/                # raw data: datastream.xlsx, SARON (SNB), EURIBOR (ECB), as downloaded
-│   ├── clean/              # monthly_returns.csv, monthly_prices.csv, series.csv (written by build_clean_data.py)
-│   ├── sp500tr_yahoo.csv   # monthly S&P 500 Total Return (Yahoo), month-end dates
-│   └── sp500tr_yahoo_daily.csv  # same series, daily closes
+│   ├── raw/                # raw data, as downloaded: datastream.xlsx, sp500tr_datastream.xlsx, SARON (SNB), EURIBOR (ECB), S&P 500 sector weights (MacroMicro)
+│   └── clean/              # monthly_returns.csv, monthly_prices.csv, series.csv, sp500_sector_weights.csv (written by build_clean_data.py)
 ├── scripts/                # run by hand, never by the app
 │   ├── download_rates.py   # downloads SARON and EURIBOR → data/raw/
-│   ├── fetch_sp500tr.py    # downloads the S&P 500 TR (Yahoo) → data/
-│   └── build_clean_data.py # data/raw/ + S&P 500 TR → clean files in data/clean/
+│   └── build_clean_data.py # data/raw/ → clean files in data/clean/
 ├── notebooks/              # exploration and checks (not part of the app)
 │   ├── 01_eda_by_group.ipynb    # exploratory analysis by group of series (statistics, correlations, currency, normality)
-│   ├── 02_sector_weights.ipynb  # weights of the 11 sectors in the S&P 500, recovered by regression
 │   ├── 03_saa.ipynb             # SAA by risk budgeting, step by step, for USD, CHF and EUR clients
 │   └── 04_black_litterman.ipynb # Black-Litterman: Example 4 of LN4, prior, views, confidence, optimisation, momentum
 ├── tests/                  # invariant tests of the engine and smoke tests of the pages (pytest)
@@ -147,7 +143,7 @@ qarm-robo-advisor/
 │   └── METHODOLOGY.md      # full pipeline, formulas, consistency tests (French)
 ├── pytest.ini
 ├── requirements.txt        # what the deployed site needs
-├── requirements-dev.txt    # + what we need to work: pytest, openpyxl, yfinance, jupyter…
+├── requirements-dev.txt    # + what we need to work: pytest, openpyxl, jupyter…
 └── README.md
 ```
 
@@ -232,15 +228,15 @@ Rules:
 
 ## Data
 
-The data are in `data/` and **committed** (the deployed site needs them): the app reads these files and never goes online. The series come from **Datastream** (indices, FX, US T-bill), the **SNB** (SARON), the **ECB** (EURIBOR) and **Yahoo Finance** (S&P 500 Total Return only, absent from the Datastream workbook). yfinance is only used by the one-off script `scripts/fetch_sp500tr.py`: it is a development dependency (`requirements-dev.txt`) that neither the app nor the notebooks import.
+The data are in `data/` and **committed** (the deployed site needs them): the app reads these files and never goes online. The series come from **Datastream** (indices, FX, US T-bill), the **SNB** (SARON), the **ECB** (EURIBOR) and **MacroMicro** (monthly weights of the S&P 500 sectors).
 
 ### Raw files
 
 | File | Content | Source | Period |
 |---|---|---|---|
-| `data/sp500tr_yahoo.csv` | S&P 500 Total Return (`^SP500TR`), monthly level in USD, dividends reinvested | Yahoo Finance, via `scripts/fetch_sp500tr.py` | 1988-01 to 2026-10 |
-| `data/sp500tr_yahoo_daily.csv` | Same series, daily closes | Yahoo Finance, via `scripts/fetch_sp500tr.py` | 1988-01-04 to 2026-10-30 |
 | `data/raw/datastream.xlsx` | 6 sheets: equity indices, bonds and real estate, commodities, gold, FX, US T-bill (detail below) | Datastream, manual export | depends on the series, up to 2026-11-17 |
+| `data/raw/sp500tr_datastream.xlsx` | S&P 500 Total Return (`S&P 500 TR (1970) - TOT RETURN IND`), daily level in USD, dividends reinvested | Datastream, manual export | 1986-11-20 to 2026-11-20 |
+| `data/raw/sp500_sector_weights_macromicro.xlsx` | Weights of the 11 GICS sectors in the S&P 500, month end, in % | [MacroMicro](https://en.macromicro.me/charts/121244/sp-500-gics-sectors-weightings-monthly), manual export | 2000-01 to 2026-10 |
 | `data/raw/snb_money_market_monthly.csv` | monthly money-market rates: SARON, plus EURIBOR, SOFR, €STR, SONIA, TONA | SNB, cube `zimoma` | SARON from 1999-06 to 2026-10 |
 | `data/raw/snb_saron_daily.csv` | daily SARON and the SNB policy rate | SNB, cube `snbgwdzid` | SARON from 2009-08 to 2026-11-13 |
 | `data/raw/ecb_euribor_{1m,3m,6m,12m}_monthly.csv` | EURIBOR, monthly average of the daily fixings | ECB, dataflow `FM` | 1994-01 to 2026-10 |
@@ -264,23 +260,24 @@ Daily levels of *total return* series (dividends and coupons reinvested), unless
 
 | Currency | Series |
 |---|---|
-| **USD** | S&P 500 Total Return (Yahoo), S&P 500 sectors, Russell 2000, MSCI Europe, Japan, emerging markets and ACWI, FTSE USBIG Corporate and High Yield, US government bonds, FTSE EPRA Nareit Developed, S&P GSCI, gold, US 3-month T-bill |
+| **USD** | S&P 500 Total Return, S&P 500 sectors, Russell 2000, MSCI Europe, Japan, emerging markets and ACWI, FTSE USBIG Corporate and High Yield, US government bonds, FTSE EPRA Nareit Developed, S&P GSCI, gold, US 3-month T-bill |
 | **CHF** | MSCI Switzerland (`MSSWITL`, local-currency version), Swiss government bonds (`ASWGVG`), SARON (SNB) |
 | **EUR** | euro-zone government bonds (`AEMGVG`), EURIBOR (ECB) |
 | **FX** | `SWISSF$`: CHF for 1 USD; `USEURSP`: USD for 1 EUR (to be inverted to get the price of 1 USD in euros) |
 
 Raw data stay in their original currency. Rates (SARON, EURIBOR, T-bill) are annual rates in %.
 
-### Yahoo S&P 500 Total Return
+### S&P 500 Total Return (`sp500tr_datastream.xlsx`)
 
-`data/sp500tr_yahoo.csv` has two columns, `date` (month end) and `sp500tr` (index level). Unlike the files in `data/raw/`, it is lightly processed by `scripts/fetch_sp500tr.py`:
-- Yahoo dates each monthly bar on the 1st of the month while its close is that of the last trading day, so dates are moved to month end;
-- the month in progress is dropped;
-- each monthly close is checked against the last daily close of the month.
+A separate Datastream export with one series (`Sheet1`: dates in the first column, the level in the second). Like `datastream.xlsx`, it has a value on every weekday: on US holidays it repeats the previous close. `build_clean_data.py` keeps the last level of each month, as for the other series.
 
-The alignment with Datastream was checked (2026-11-19): the correlation with MSCI ACWI is 0.96 at lag 0 and close to 0 at ±1 month, and the published figures are recovered (−16.80% in October 2008 and −12.35% in March 2020).
+Checks (2026-11-23): the October 2026 return (−0.87%) and the 10-year annualised return (15.44%) of the S&P factsheet of 2026-10-30 are recovered exactly. Its monthly returns differ by at most 0.0007 point from the Yahoo series used before (2001-11 to 2026-10). One known error in the daily data: the level is frozen on 2013-02-12 and 2013-02-13 and catches up on 2013-02-14; the monthly return is not affected.
 
-The same script writes `data/sp500tr_yahoo_daily.csv` (daily closes, same columns, up to the last day of the same month), used by the notebook `02_sector_weights.ipynb`. This daily series contains a few Yahoo errors (5 days out of 6,289 since 2001-11, detected in that notebook): a frozen close on 2019-03-12, a mid-session price on 2019-07-03 (a shortened session), and isolated jumps on 2014-12-10 and 2019-07-05. They do not affect the monthly file. To refresh: `python scripts/fetch_sp500tr.py` (after `pip install -r requirements-dev.txt`).
+### S&P 500 sector weights (`sp500_sector_weights_macromicro.xlsx`)
+
+One sheet, `Poids mensuels`: three lines of source information, then a header row (`Mois`, the 11 sectors, `Total affiché`) and one row per month. The weights are in percentage points, at **month end** (October 2026 is the S&P factsheet of 2026-10-30), with the GICS classification of the time: Real Estate is 0 before 2016-09 (it was part of Financials), and Communication Services jumps from about 2% to 10% in 2018-09. The displayed totals are between 99.98 and 100.56 (rounding): divide by the row sum before use.
+
+Check (2026-11-23): the weights at the end of month m − 1, drifted each day with the Datastream sector returns, replicate the daily S&P 500 TR of month m with a tracking error of 0.09% per year over 2001-12 to 2026-10. `build_clean_data.py` writes them to `data/clean/sp500_sector_weights.csv`; `src/saa.py` and `notebooks/03_saa.ipynb` use them.
 
 ### Clean files (`data/clean/`)
 
@@ -291,6 +288,7 @@ The same script writes `data/sp500tr_yahoo_daily.csv` (daily closes, same column
 | `monthly_returns.csv` | monthly returns `R_t = P_t / P_{t-1} − 1`, from 2001-11 to 2026-10, in the **original currency** of each series; plus the cash returns (USD T-bill, CHF SARON, EUR EURIBOR 3M) and the USD FX returns |
 | `monthly_prices.csv` | month-end level of each series, original currency (rates in % p.a.) |
 | `series.csv` | one row per series: name, ticker, index, asset class, currency |
+| `sp500_sector_weights.csv` | weight of each of the 11 S&P 500 sectors at month end (MacroMicro), fractions summing to 1 (6 decimals: renormalise after reading), same column names as the sectors of `monthly_returns.csv`, 2000-01 to 2026-10 |
 
 The common period (2001-11 to 2026-10) is limited by the S&P 500 real-estate sector (`SP5ER11`, from 2001-10).
 
@@ -312,26 +310,33 @@ The professor's StockTwits file (`../../Class /sentratio_and_price_st.csv`) is d
 
 Implemented in `src/saa.py`, explained step by step in `notebooks/03_saa.ipynb`. All figures are annualised (μ × 12, Σ × 12).
 
-1. **Lines.** 11 lines in the client's currency, without hedging: US large caps (S&P 500 TR), Europe, Japan, emerging markets, US small caps, US Treasuries 7-10Y, US IG corporate, US high yield, gold, commodities, global real estate. A CHF or EUR client also holds its local 7-10Y government bonds.
-2. **Four asset classes**, each a basket of lines with fixed weights (matrix A):
-   - *Equity*: 96.5% of an ACWI-like mix (US 64, Europe 15, Japan 5, emerging 10) and 3.5% US small caps;
+1. **Lines.** 11 lines in the client's currency, without hedging: US large caps (S&P 500, held through its 11 sectors, see below), Europe, Japan, emerging markets, US small caps, US Treasuries 7-10Y, US IG corporate, US high yield, gold, commodities, global real estate. A CHF or EUR client also holds its local 7-10Y government bonds.
+2. **Covariance.** Ledoit-Wolf shrinkage (constant-correlation target, LN3) of the lines held. It measures the risk of **today's** S&P 500 (Information Technology 37%).
+3. **Four asset classes**, each a basket of lines (matrix A), then `Σ_classes = Aᵀ Σ_lines A`:
+   - *Equity*: each line at its **float-adjusted market cap** (MSCI factsheets of 2026-10-30): US 64.1%, Europe 13.5%, Japan
+     5.0%, emerging 11.1%, US small caps 6.3%. US and Japan = country weight × MSCI ACWI cap; US small caps = US weight ×
+     MSCI ACWI IMI cap minus the US large and mid caps; countries without a line (Canada, Pacific ex Japan, Israel, about 5.5%
+     of ACWI) are left out. The US large caps are split over the **11 S&P 500 sectors** with today's sector weights
+     (`data/clean/sp500_sector_weights.csv`, last month end), so 21 lines are held for a USD client;
    - *Gov. Bonds*: US Treasuries 7-10Y (USD client) or 50% local 7-10Y bonds and 50% US Treasuries (CHF and EUR clients);
-   - *Credit*: 80% IG and 20% high yield;
-   - *Alternatives*: 70% gold, 15% commodities, 15% global real estate.
-3. **Covariance.** Ledoit-Wolf shrinkage (constant-correlation target, LN3) of the lines, then `Σ_classes = Aᵀ Σ_lines A`.
-4. **Target portfolio of each profile** (in % of the total):
+   - *Credit*: 80% IG and 20% high yield, close to the size of the two markets (source still to cite);
+   - *Alternatives*: no market weights exist, so **equal risk contribution** (ERC, LN5) of gold, commodities and global real
+     estate, computed on the covariance in the client's currency (USD: 39 / 27 / 34%).
+4. **Risk budgets and target volatility of each profile**, fixed (they define the profile, `BUDGETS` and `TARGET_VOL` in `src/saa.py`):
 
-   | Profile | Cash | Equity | Gov. Bonds | Credit | Alternatives |
+   | Profile | Equity | Gov. Bonds | Credit | Alternatives | Target volatility |
    |---|---|---|---|---|---|
-   | Conservative | 20 | 20 | 30 | 25 | 5 |
-   | Balanced | 10 | 40 | 15 | 25 | 10 |
-   | Dynamic | 5 | 70 | 5 | 10 | 10 |
+   | Conservative | 45% | 20% | 25% | 10% | 5% |
+   | Balanced | 70% | 5% | 15% | 10% | 8% |
+   | Dynamic | 90% | 5% of capital, set by hand | 4% | 6% | 11% |
 
-   The **risk budgets** are the relative risk contributions of this target portfolio, and the **target volatility** is its volatility. For the Dynamic profile, 5% in government bonds is set by hand, outside the optimisation (too small for a stable risk contribution).
+   As in LN5 (Example 14), the budgets stay fixed and the weights adapt to the risk measured, so they depend on the currency
+   of the client. In the Dynamic profile, government bonds are set at 5% by hand: with a small budget, risk budgeting would
+   still put about 25% in them (low volatility, negative correlation with equities) and the profile could not reach 11%.
 5. **Risk budgeting** (LN5): `y* = argmin ½ yᵀΣy − Σ bᵢ ln yᵢ`, then `x_RB = y* / Σ y*`.
-6. **Cash**: the risky weights are scaled by `k` so that the volatility equals the target, and the rest is cash. With the budgets coming from the target portfolio, the method gives back the target portfolio (this is one of the tests).
+6. **Cash**: the risky weights are scaled by `k` so that the volatility equals the target, and the rest is cash, without leverage (if the target were out of reach, cash would be 0 and the volatility below the target). With these budgets the three targets are reached in the three currencies; for a USD client: cash 24 / 5 / 12% and equity 18 / 39 / 64% of the capital.
 
-`build_saa(currency)` returns the weights, the risk contributions, the target volatilities and the historical statistics of the three profiles. The history is **today's weights applied to past returns** (2001-11 to 2026-10): it is not a backtest, these weights were not known at the time.
+`build_saa(currency)` returns the weights, the risk contributions, the target volatilities and the historical statistics of the three profiles. Everything it returns shows the 11 sectors as **one line "US Large Cap Equity"** (weights and risk contributions add up exactly, `S_lines = Gᵀ Σ G`), so the pages and Black-Litterman see the same 11 lines as before; `us_weights` gives the sector weights inside that line. The history is **today's weights applied to past returns** (2001-11 to 2026-10): it is not a backtest, these weights were not known at the time. Inside the US line, the history uses each month's sector weights, which replicate the S&P 500 TR (no hindsight there).
 
 ## Black-Litterman (TAA)
 
@@ -385,11 +390,11 @@ Detailed source of truth: section "Décisions ouvertes" of [`docs/PROJECT_BRIEF.
 | N° | Topic | Status | Value chosen |
 |---|---|---|---|
 | 1 | TE budget and τ: TE as a constraint of the final optimisation (option A, recommended) or Ω independent of τ with τ calibrated (option B). With the current confidence formula, τ cancels out of the posterior | In the code, to confirm | Option A: a confidence for each view and the TE budget as a constraint (`TE_MAX`: 1%, 2%, 3%). The notebook `04_black_litterman.ipynb` also redoes the calibration of τ of the lab (option B) |
-| 2 | Calibration of the risk budgets per class: the target volatility of an aggressive profile may be unreachable if too much budget goes to equity | In the code, to confirm | Budgets are the risk contributions of a target capital portfolio per profile (table in [The SAA as built today](#the-saa-as-built-today)) |
+| 2 | Calibration of the risk budgets per class: the target volatility of an aggressive profile may be unreachable if too much budget goes to equity | In the code, to confirm | Fixed risk budgets and target volatilities per profile (table in [The SAA as built today](#the-saa-as-built-today)); government bonds set at 5% by hand in the Dynamic profile so that 11% is reachable |
 | 3 | Granularity of the equity universe: regions, or US sectors plus other regions (avoid mixing US, US sectors and small caps: Σ nearly singular). The data contain both: S&P 500 sectors, Russell 2000 and MSCI regions | In the code, to confirm | The SAA uses regions plus US small caps; the sectors are only used by the exploratory notebooks. Client exclusions (e.g. energy) are not implemented yet |
 | 4 | Sharpe of the prior: historical Sharpe of the SAA (proposed) or a fixed value as in Example 4 of LN4 | In the code, to confirm | Historical Sharpe ratio of the SAA, between 0.5 and 0.7 for the nine cases (3 profiles × 3 currencies) |
 | 5 | Expected return for the probability of loss and the VaR: posterior μ̄, historical μ̂ or other | Open | — |
-| 6 | Final universe: which series to keep, and which ETF (SIX, Xetra) is the implementation vehicle of each | Partially answered | The estimation series are the Datastream indices plus the Yahoo S&P 500 Total Return (list in [Data](#data)); the SAA uses 11 lines. The ETF vehicles and their histories are still to choose |
+| 6 | Final universe: which series to keep, and which ETF (SIX, Xetra) is the implementation vehicle of each | Partially answered | The estimation series are the Datastream indices, S&P 500 Total Return included (list in [Data](#data)); the SAA uses 11 lines. The ETF vehicles and their histories are still to choose |
 | 7 | Short rate of the cash per currency | In the code, to confirm | USD: 3-month T-bill; CHF: SARON; EUR: 3-month EURIBOR |
 | 8 | Calibration of Q and of the confidence of the momentum views | In the code, to confirm | Strengths of a relative view: 1%, 2%, 4% per year over what the SAA assumes. Momentum view: 2% per year with a confidence of 40% (first drafts) |
 | 9 | Language of the interface | Answered | English for the whole project (code, notebooks, app, README). The two files in `docs/` are still in French |
@@ -425,6 +430,10 @@ Structure questions raised when the skeleton was created:
 | 2026-11-22 | Views page: a new absolute view starts 2% above the return assumed for its market (it was a fixed 5%, a pessimistic view for the markets assumed higher); a message under each slider says whether the view is above or below what is assumed. The figures of the portfolio with views (expected return, tracking error, information ratio, volatility, cash) share one display, `ui.views_effect`, with a short help on each. The expected return of the SAA and of the portfolio with views are both valued with the posterior returns, so their difference is the active return |
 | 2026-11-22 | The small finance calculations of the Views page (the return that the SAA assumes for a market or a gap, and the start value of a new view) moved to `src/black_litterman.py` (`assumed_return`, `start_size`), as the architecture rule asks: the pages contain no matrix calculation any more |
 | 2026-11-22 | The two requirements files are kept. `requirements.txt` holds only what the deployed site imports (streamlit, plotly, numpy, pandas, scipy, PyPortfolioOpt); `requirements-dev.txt` starts with `-r requirements.txt` and adds what we use to work: pytest, openpyxl (reading the Datastream workbook), yfinance, jupyter, matplotlib, seaborn. `openpyxl` and `pytest` moved from the first file to the second: the site needs neither, and the host of the site installs `requirements.txt` |
+| 2026-11-23 | The **S&P 500 Total Return** now comes from **Datastream** (`data/raw/sp500tr_datastream.xlsx`), like the sectors, instead of Yahoo: `scripts/fetch_sp500tr.py`, `data/sp500tr_yahoo.csv` and `data/sp500tr_yahoo_daily.csv` deleted, `yfinance` removed from `requirements-dev.txt`; monthly returns change by at most 0.0007 point. The **sector weights** come from MacroMicro (`data/raw/sp500_sector_weights_macromicro.xlsx`, month end, 2000-01 to 2026-10) instead of being recovered by regression: `notebooks/02_sector_weights.ipynb` deleted. The Yahoo / Datastream alignment check of `01_eda_by_group.ipynb` is removed |
+| 2026-11-23 | `notebooks/03_saa.ipynb`: the line "US Large Cap Equity" is held through the **11 S&P 500 sectors**, shown as one line. Σ uses today's MacroMicro weights (2026-10), the history uses each month's weights (end of the previous month), which replicate the S&P 500 TR (tracking error 0.02% a year): no hindsight inside the US. Class weights unchanged; target volatilities USD 5.2 / 8.0 / 11.8% (5.1 / 7.7 / 11.4% with the S&P 500 line). Prepares sector views and sector exclusions. Same change in `src/saa.py` (the app); `src/black_litterman.py` is not changed: it still receives 11 lines |
+| 2026-11-23 | SAA closer to the course (LN5, Example 14): **fixed risk budgets** per profile (45/20/25/10, 70/5/15/10, 90/–/4/6) and **target volatilities** 5 / 8 / 11%, instead of target portfolios whose risk contributions were used as budgets (the risk budgeting then gave back the target portfolio, a circular step). The weights now depend on the client's currency. Alternatives by ERC (39 / 27 / 34% in USD) instead of 70 / 15 / 15. `notebooks/03_saa.ipynb` rewritten in the style of the labs |
+| 2026-11-23 | Equity weights from the **MSCI factsheets of 2026-10-30** (float-adjusted market caps of MSCI ACWI, ACWI IMI, Europe and Emerging Markets) instead of rounded ACWI weights: US 64.1 / Europe 13.5 / Japan 5.0 / EM 11.1 / US small caps 6.3% (small caps were 3.5%) |
 
 ### Decisions already fixed by the brief
 
@@ -435,7 +444,7 @@ Structure questions raised when the skeleton was created:
 - Excluded ETFs are **removed** from the universe (a weight forced to 0 is incompatible with the logarithmic barrier), then the budgets are renormalised.
 - Σ̂ by Ledoit-Wolf shrinkage with a constant-correlation target, and Σ (not Σ̄) is used for the re-optimisation.
 - The brief said to develop in **CHF only** at the start; in practice the SAA already handles USD, CHF and EUR clients.
-- Data downloaded in advance and committed in `data/` (Datastream, SNB and ECB in `data/raw/`; Yahoo S&P 500 TR in `data/sp500tr_yahoo.csv`), no network call at runtime. Charts in **plotly**.
+- Data downloaded in advance and committed in `data/` (Datastream, SNB, ECB and MacroMicro in `data/raw/`), no network call at runtime. Charts in **plotly**.
 
 ### Provisional choices (to confirm)
 
