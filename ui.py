@@ -5,7 +5,7 @@ what matters (buttons, main line, equity), big rounded cards, bold Space Grotesk
 Inter for text. Colours are also in .streamlit/config.toml (theme): change both together.
 """
 
-import pandas as pd
+import plotly.graph_objects as go
 import streamlit as st
 
 from src import black_litterman as bl
@@ -21,6 +21,9 @@ ACCENT = "#C6F35E"      # acid lime: buttons, main series, what matters
 ACCENT_RGB = "198, 243, 94"
 ON_ACCENT = "#1C2600"   # text on the accent
 NEGATIVE = "#FF6B6B"    # losses
+KEPT = "#7A7A7A"        # weight that the views leave in place
+ADDED = ACCENT          # weight that the views add
+REMOVED = NEGATIVE      # weight that the views remove
 
 # One colour per asset class (data series): equity takes the accent, the others are clearly distinct
 CLASS_COLORS = {"Cash": "#3A3A3A", "Equity": "#C6F35E", "Gov. Bonds": "#5AC8FA",
@@ -69,43 +72,84 @@ def get_taa(currency, profile, views):
 
 def client_views(res):
     """Views of the client, built from the specs that the Views page keeps in st.session_state."""
-    momentum = st.session_state.get("momentum_spec", {})
-    momentum_confidence = momentum["confidence"] if momentum.get("on") else None
-    return bl.views_from_specs(st.session_state.get("view_specs", []), bl.view_baskets(res), momentum_confidence, res["returns"])
+    baskets = bl.view_baskets(res, st.session_state.get("profile"))
+    return bl.views_from_specs(st.session_state.get("view_specs", []), baskets)
 
 
 def views_effect(taa, profile):
-    """The figures of the portfolio with the views next to the SAA, each with a short help, then alert 3.
+    """The four figures of the portfolio with the views, each with a short help, then alert 3.
 
     Shared by the Views and Portfolio pages. ``taa`` is the result of ``black_litterman.build_taa``.
     """
-    expected, vol, cash = taa["expected_return"], taa["vol"], taa["cash"]
-    c1, c2, c3 = st.columns(3)                                        # what the views bring, and how far they take the portfolio from the SAA
+    expected, vol = taa["expected_return"], taa["vol"]
+    c1, c2, c3, c4 = st.columns(4)
     c1.metric("Expected return", f"{expected['With views']:.2%}", f"{round(100 * (expected['With views'] - expected['SAA']), 2) + 0.0:+.2f} pts",
               help=f"Expected return per year, with your views weighted by your confidence. Strategic allocation (SAA): {expected['SAA']:.2%}. "
                    "The difference is what your views add if they come true.")
-    c2.metric("Tracking error", f"{taa['te']:.2%}",
+    c2.metric("Tracking error", f"{taa['te']:.2%}", f"budget {taa['te_max']:.0%}", delta_color="off", delta_arrow="off",
               help="How far your portfolio is from your SAA: the volatility of the gap between their returns. In a typical year the gap is about "
                    f"this size, up or down. It is not the change of volatility. Budget of your {profile} profile: {taa['te_max']:.0%}.")
     c3.metric("Information ratio", f"{taa['metrics']['information ratio']:.2f}",
               help="Extra return expected from your views per point of tracking error (expected return added divided by tracking error). "
                    "Higher means your views are used more efficiently, according to you.")
-    c4, c5, _ = st.columns(3)                                         # the level of risk
     c4.metric("Volatility", f"{vol['With views']:.1%}", f"{round(100 * (vol['With views'] - vol['SAA']), 1) + 0.0:+.1f} pts",
               delta_color="off", delta_arrow="off",
               help=f"How much the portfolio itself moves, per year (SAA: {vol['SAA']:.1%}). The small figure is the change against the SAA. "
                    f"Target of your {profile} profile: {taa['target_vol']:.1%}.")
-    c5.metric("Cash", f"{cash['With views']:.0%}", f"{round(100 * (cash['With views'] - cash['SAA']), 1) + 0.0:+.1f} pts",
-              delta_color="off", delta_arrow="off",
-              help=f"Share of the portfolio kept in cash. It stays the one of your SAA ({cash['SAA']:.0%}): "
-                   "your views move weight from one market to another, they do not change how much is invested.")
     if vol["With views"] > taa["target_vol"] + 0.0005:                                          # alert 3
         st.warning(f"With your views the volatility is {vol['With views']:.1%}, above the {taa['target_vol']:.1%} target of your {profile} profile.",
                    title="More risk than your target")
 
 
+def weights_chart(table):
+    """One horizontal bar per line: the weight that stays (grey), the weight that the views add (lime) or remove (red).
+
+    table: one row per line, with the columns "SAA" and "With views" (in % of the portfolio) and, if wanted, "Class"
+    (the colour of the dot before the name, and a gap between two classes). A removed weight is drawn in red up to
+    the weight of the SAA, an added weight in lime on top of what stays, so the end of the bar is the larger of the two weights.
+    """
+    rows, previous = [], None
+    for name, row in table.iterrows():
+        group = row.get("Class")
+        if rows and group != previous:
+            rows.append(None)                                                     # a gap between two classes
+        rows.append((name, row))
+        previous = group
+    labels, kept, added, removed, hover, notes = [], [], [], [], [], []
+    for item in rows:
+        if item is None:
+            labels.append(" " * (len(labels) + 1))                                # a label of spaces, different each time
+            kept.append(0.0), added.append(0.0), removed.append(0.0), hover.append(""), notes.append(None)
+            continue
+        name, row = item
+        old, new = max(float(row["SAA"]), 0.0), max(float(row["With views"]), 0.0)     # the solver can leave a weight of -0.0000001
+        change = new - old
+        dot = f"<span style='color:{CLASS_COLORS[row['Class']]}'>●</span>  " if row.get("Class") in CLASS_COLORS else ""
+        labels.append(dot + name)
+        kept.append(min(old, new)), added.append(max(change, 0.0)), removed.append(max(-change, 0.0))
+        hover.append(f"<b>{name}</b><br>SAA {old:.1f}% → with your views {new:.1f}%" if abs(change) >= 0.05 else f"<b>{name}</b><br>{new:.1f}%")
+        colour = ADDED if change > 0 else REMOVED
+        notes.append(f"<b>{new:.1f}%</b>" + (f"  <span style='color:{colour}'>{change:+.1f}</span>" if abs(change) >= 0.05 else ""))
+    fig = go.Figure()
+    fig.add_bar(y=labels, x=kept, orientation="h", name="Weight kept", marker_color=KEPT, customdata=hover, hovertemplate="%{customdata}<extra></extra>")
+    if any(added):
+        fig.add_bar(y=labels, x=added, orientation="h", name="Added by your views", marker_color=ADDED, customdata=hover, hovertemplate="%{customdata}<extra></extra>")
+    if any(removed):
+        fig.add_bar(y=labels, x=removed, orientation="h", name="Removed by your views", marker_color=REMOVED, customdata=hover, hovertemplate="%{customdata}<extra></extra>")
+    ends = [k + a + r for k, a, r in zip(kept, added, removed)]
+    for label, end, note in zip(labels, ends, notes):
+        if note:
+            fig.add_annotation(x=end, y=label, text=note, showarrow=False, xanchor="left", xshift=8, font=dict(size=13, color=TEXT))
+    plotly_layout(fig, height=70 + 30 * len(labels))
+    fig.update_layout(barmode="stack", bargap=0.3, showlegend=any(added) or any(removed), margin=dict(t=40, b=10, l=10, r=10),
+                      legend_traceorder="normal")
+    fig.update_xaxes(visible=False, range=[0, 1.3 * max(ends)])
+    fig.update_yaxes(autorange="reversed", showgrid=False)
+    return fig
+
+
 def sector_detail(taa):
-    """Inside US Large Cap: the weight of each S&P 500 sector, in the SAA and with the views.
+    """Inside US Large Cap: the weight of each S&P 500 sector, drawn like the other holdings.
 
     Shown only when the views change how US Large Cap is split between its sectors (a sector view does; a view on
     US Large Cap as a whole moves all its sectors together and keeps the split).
@@ -114,29 +158,12 @@ def sector_detail(taa):
     share = sectors[["SAA", "With views"]] / sectors[["SAA", "With views"]].sum()     # share of each sector in US Large Cap
     if (share["With views"] - share["SAA"]).abs().max() < 0.0005:
         return
-    table = pd.DataFrame({
-        "SAA": 100 * sectors["SAA"], "With views": 100 * sectors["With views"],
-        "Change, points": (100 * (sectors["With views"] - sectors["SAA"])).round(1) + 0.0,              # + 0.0: no "-0.0"
-        "Share, SAA": 100 * share["SAA"], "Share, with views": 100 * share["With views"],
-        "Return, assumed": 100 * sectors["Prior"], "Return, with views": 100 * sectors["Posterior"],
-    })
+    table = 100 * sectors[["SAA", "With views"]]
     table.index = [name.removeprefix("US ").removesuffix(" Sector") for name in table.index]
-    top = float(table[["SAA", "With views"]].max().max())
     st.markdown("**Inside US Large Cap: the S&P 500 sectors**")
-    st.dataframe(
-        table, width="stretch", height=38 + 35 * len(table), alt="Table of the weight of each S&P 500 sector, in the SAA and with your views",
-        column_config={
-            "SAA": st.column_config.ProgressColumn("Weight, SAA", format="%.1f%%", min_value=0, max_value=top),
-            "With views": st.column_config.ProgressColumn("Weight with views", format="%.1f%%", min_value=0, max_value=top),
-            "Change, points": st.column_config.NumberColumn("Change, points", format="%+.1f"),
-            "Share, SAA": st.column_config.NumberColumn("Share of US Large Cap, SAA", format="%.1f%%"),
-            "Share, with views": st.column_config.NumberColumn("Share, with views", format="%.1f%%"),
-            "Return, assumed": st.column_config.NumberColumn("Return assumed", format="%.1f%%"),
-            "Return, with views": st.column_config.NumberColumn("Return with views", format="%.1f%%"),
-        },
-    )
-    st.caption("Weights in points of the whole portfolio; shares in % of US Large Cap. In the SAA the sectors have "
-               "their S&P 500 weights: a sector view moves weight from one sector to another.")
+    st.plotly_chart(weights_chart(table), width="stretch", config=PLOTLY_CONFIG,
+                    alt="Bars of the weight of each S&P 500 sector: what stays, what your views add and what they remove")
+    st.caption("Weights in % of the whole portfolio. In the SAA the sectors have their S&P 500 weights: a sector view moves weight from one sector to another.")
 
 
 def page_label(text):

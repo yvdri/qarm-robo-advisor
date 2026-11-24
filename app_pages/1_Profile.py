@@ -95,5 +95,5 @@ if profile.is_more_aggressive(chosen, recommended):   # alert 1
                "the questionnaire. You can keep it, but your portfolio may lose more than you said you could accept.")
 
 st.write("")
-if st.button("See my portfolio →", type="primary"):
-    st.switch_page("app_pages/3_Portfolio.py")
+if st.button("Next: my views →", type="primary"):
+    st.switch_page("app_pages/2_Views.py")

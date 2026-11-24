@@ -1,20 +1,10 @@
 """Black-Litterman: from the client's views to a new portfolio.
 
-The idea in a few words. The SAA is our starting point: we work out which expected returns it implicitly
-assumes. Then we mix these returns with the client's views, which gives new expected returns. Finally we
-look for the portfolio that fits the new returns without moving too far away from the SAA.
+We start from the SAA and work out the returns it assumes, mix them with the views to get new expected returns,
+and look for the portfolio that fits them without moving too far from the SAA. build_taa runs all of this.
 
-The file has three parts:
-1. Inputs. A view is kept on a small card (View). Every view is relative: "a beats b", between two asset classes,
-   two markets or two S&P 500 sectors, so what the portfolio buys (a) is paid by what it sells (b) and nothing
-   else moves. Black-Litterman works on the lines held, the 11 sectors apart (US Large Cap is their basket).
-   make_view fills a card from what the client entered, and build_views turns a list of cards into the numbers
-   the formulas need (P, Q and the confidence).
-2. Calculations. The returns assumed by the SAA, the uncertainty of each view, the new expected returns,
-   and a momentum view for a client who has no opinion.
-3. build_taa. It runs everything in order and puts the results in one dictionary, which the pages display.
-
-Nothing here knows about Streamlit: the pages collect the inputs and call these functions.
+The choices that are ours (baskets, Q, omega, the tracking-error limit, fixed cash, relative views only) are
+explained at the end of notebooks/04_black_litterman.ipynb, in section 7. No Streamlit in this file.
 """
 
 from typing import NamedTuple
@@ -25,20 +15,19 @@ import pandas as pd
 from src import optimization, risk
 from src.saa import SECTORS, US_LINE, by_line
 
-TAU = 0.05                                                  # uncertainty on the assumed returns (with our omega, its value does not change the result)
-TE_MAX = {"Conservative": 0.01, "Balanced": 0.02, "Dynamic": 0.03}          # how far each profile may move away from its SAA (tracking error)
-STRENGTHS = {"Slightly": 0.01, "Moderately": 0.02, "Strongly": 0.04}        # what "slightly", "moderately", "strongly" mean, per year
+TAU = 0.05                                                  # any value gives the same result: it cancels out (see omega_from_confidence)
+TE_MAX = {"Conservative": 0.01, "Balanced": 0.02, "Dynamic": 0.03}          # tracking error limit of each profile
+STRENGTHS = {"Slightly": 0.01, "Moderately": 0.02, "Strongly": 0.04}        # what the three strengths mean, per year
 MOMENTUM_SIZE = 0.02                                        # momentum view: the top third beats the bottom third by 2% more than assumed
 MOMENTUM_CONFIDENCE = 0.4
+PORTFOLIO = "Portfolio"                                     # the risky part of the SAA, rescaled to 1: "a beats the rest of the portfolio"
 
 
 class View(NamedTuple):
-    """The card of one view: it holds what the client entered.
+    """What the client entered for one view.
 
-    label: the sentence shown on the page.
-    weights: which markets the view is about: + on the market we like, - on the other (they add up to 0).
-    size: how much more than the SAA assumes the first market beats the second, per year.
-    confidence: between 0 (ignore the view) and 1 (trust it fully).
+    label: the sentence shown on the page. weights: the markets it is about (+ on the one we like, - on the other,
+    adding up to 0). size: how much more than the SAA assumes, per year. confidence: from 0 to 1.
     """
 
     label: str
@@ -48,20 +37,14 @@ class View(NamedTuple):
 
 
 def historical_sharpe(x0, cov_matrix, mu_hat, rf):
-    """Sharpe ratio of the SAA on past data: its return above cash, per unit of risk.
-
-    Cash does not change it, so we compute it on the risky part rescaled to 1.
-    """
+    """Sharpe ratio of the SAA on past data. Cash doesn't change it, so we use the risky part rescaled to 1."""
     x_RB = x0 / x0.sum()
     SR_x0 = (x_RB @ mu_hat - rf) / np.sqrt(x_RB @ cov_matrix @ x_RB)
     return SR_x0
 
 
 def implied_returns(x0, cov_matrix, SR_x0, rf):
-    """Expected return that the SAA implicitly assumes for each line, and the risk aversion that goes with them.
-
-    We suppose that the SAA is the best portfolio for the client: these are the returns that make it the best one.
-    """
+    """The returns that make the SAA the best portfolio (implied_mu), and the risk aversion that goes with them."""
     vol_x0 = np.sqrt(x0 @ cov_matrix @ x0)                              # volatility of the SAA, cash included
     implied_phi = SR_x0 / vol_x0
     implied_mu = rf + SR_x0 * (cov_matrix @ x0) / vol_x0
@@ -69,28 +52,22 @@ def implied_returns(x0, cov_matrix, SR_x0, rf):
 
 
 def gamma_matrix(tau, cov_matrix):
-    """How uncertain we are about the assumed returns: tau times the covariance matrix."""
+    """tau times the covariance matrix: how unsure we are about the assumed returns."""
     gamma_matrix = tau * cov_matrix
     return gamma_matrix
 
 
 def omega_from_confidence(P, cov_matrix, confidence, tau = TAU):
-    """How uncertain each view is, from the client's confidence (the matrix omega).
-
-    The more confident the client, the smaller the uncertainty. A confidence of 100% is capped at 99.9% so that the
-    calculation always works, even when two views overlap.
-    """
-    confidence = np.minimum(confidence, 0.999)
+    """Turns the confidence of each view into its uncertainty (the matrix omega)."""
+    confidence = np.minimum(confidence, 0.999)                           # at 100% omega would be 0 and the inversion could fail
+    # a client can say how sure they are, not give a variance. So omega is chosen to give the view the weight c in the mix
+    # with the SAA (c = 50% means as much as the SAA). tau is in gamma and in omega, so it cancels out
     omega = np.diag((1 - confidence) / confidence * np.diag(P @ gamma_matrix(tau, cov_matrix) @ P.T))
     return omega
 
 
 def posterior_returns(implied_mu, cov_matrix, P, Q, omega, tau = TAU):
-    """New expected returns once the views are taken into account.
-
-    It is a compromise between the returns that the SAA assumes and what the views say: the more confident a view,
-    the closer we get to it. Without views, the returns do not change.
-    """
+    """New expected returns: a mix of what the SAA assumes and what the views say. Without views, no change."""
     if len(Q) == 0:
         return implied_mu
     disequilibrium = Q - P @ implied_mu                                  # gap between what the views say and what the SAA assumes
@@ -98,12 +75,11 @@ def posterior_returns(implied_mu, cov_matrix, P, Q, omega, tau = TAU):
     return mu_bar
 
 
-def view_baskets(saa_result):
-    """What a view can be about: each asset class, each market shown, and each S&P 500 sector.
+def view_baskets(saa_result, profile = None):
+    """What a view can be about, as baskets: one column per choice, with the weight of each line held inside it.
 
-    One column per choice, with the weights of the lines held inside it (one row per line held). A class is a
-    basket of lines, US Large Cap is the basket of the 11 sectors (today's S&P 500 weights), the other markets and
-    the sectors are one line each.
+    A class is its lines, US Large Cap is its 11 sectors (S&P 500 weights), a market or a sector is one line.
+    "Portfolio" is the SAA without its cash, rescaled to 1 (only added when the profile is given).
     """
     A_held = saa_result["A_held"]
     held = A_held.index
@@ -111,44 +87,64 @@ def view_baskets(saa_result):
     markets = pd.DataFrame({name: (held == name).astype(float) for name in saa_result["A"].index if name != US_LINE}, index = held)
     markets.insert(0, US_LINE, us.reindex(held, fill_value = 0.0) / us.sum())
     sectors = pd.DataFrame({name: (held == name).astype(float) for name in SECTORS}, index = held)
-    return pd.concat([A_held, markets, sectors], axis = 1)
+    baskets = pd.concat([A_held, markets, sectors], axis = 1)
+    if profile is not None:
+        x0 = saa_result["held_weights"].loc[profile, held]
+        baskets[PORTFOLIO] = x0 / x0.sum()
+    return baskets
 
 
 def level(name):
-    """"sector" for an S&P 500 sector, "class" for an asset class, "market" for the other choices (e.g. Gold)."""
+    """Kind of choice: sector, class, portfolio, or market (Gold, Europe...)."""
     if name in SECTORS:
         return "sector"
+    if name == PORTFOLIO:
+        return "portfolio"
     return "class" if name in ("Equity", "Gov. Bonds", "Credit", "Alternatives") else "market"
 
 
 def can_compare(a, b, baskets):
-    """A view compares two different choices of the same level: two asset classes, two markets or two sectors.
+    """Two different choices of the same kind, or any choice against the portfolio.
 
-    A market against its own class is not allowed: "US Large Cap beats Equity" would also be about US Large Cap
-    inside Equity, so its 2% would in fact mean much more. The same holds for a sector against US Large Cap.
+    We refuse a market against its own class ("US Large Cap beats Equity"), or a sector against US Large Cap:
+    it would be on both sides of the view.
     """
-    return a != b and a in baskets.columns and b in baskets.columns and level(a) == level(b)
+    if a == b or a not in baskets.columns or b not in baskets.columns:
+        return False
+    return PORTFOLIO in (a, b) or level(a) == level(b)
 
 
 def make_view(a, b, size, confidence, baskets):
-    """Fills the card of the view "a beats b by size more than the SAA assumes". a and b are columns of baskets."""
+    """Notes the client's view "a beats b by size more than the SAA assumes" on a card. a and b are columns of baskets."""
     if not can_compare(a, b, baskets):
-        raise ValueError(f"A view compares two asset classes, two markets or two sectors: {a} and {b} cannot be compared.")
+        raise ValueError(f"A view compares two asset classes, two markets, two sectors, or one choice with the portfolio: {a} and {b} cannot be compared.")
+    # a row of P is the first basket minus the second. The weights inside each basket are fixed (US large caps = their
+    # sectors, Equity = its lines...), so a view is spread the way the market is made, not by hand
     p = baskets[a] - baskets[b]
+    if not np.isclose(p.sum(), 0):
+        raise ValueError(f"A view must add up to 0, what is bought is paid by what is sold: {a} and {b} do not.")
     weights = tuple((name, weight) for name, weight in p.items() if weight != 0)
     return View(f"{a} beats {b} by {size:.1%} more than assumed", weights, size, confidence)
 
 
 def assumed_return(a, b, prior, baskets):
-    """Gap per year between a and b that the SAA assumes. prior is the implied_mu of the SAA, one value per line held."""
+    """Gap per year between a and b that the SAA assumes (prior is implied_mu, one value per line held)."""
     return (baskets[a] - baskets[b]) @ prior
 
 
-def views_from_specs(specs, baskets, momentum_confidence = None, R = None):
-    """Turns what the page stored (one small dictionary per view) into cards.
+def view_summary(a, b, size, prior, posterior, baskets):
+    """Numbers shown under a view: the return of a and b assumed by the SAA, their gap, the gap the view aims at,
+    and the gap after Black-Litterman."""
+    return_a, return_b = baskets[a] @ prior, baskets[b] @ prior
+    return {"return_a": return_a, "return_b": return_b, "assumed": return_a - return_b, "target": return_a - return_b + size,
+            "posterior": (baskets[a] - baskets[b]) @ posterior}
 
-    A view that cannot be built is dropped, e.g. about a line that the client does not hold (Swiss bonds for a USD
-    client). The momentum view is added when a confidence is given for it.
+
+def views_from_specs(specs, baskets, momentum_confidence = None, R = None):
+    """Translates what the page stored (one dictionary per view) into cards.
+
+    A view on a line the client doesn't hold (Swiss bonds for a USD client) is dropped. A momentum view is added
+    if a confidence is given for it.
     """
     views = [make_view(spec["a"], spec["b"], spec["size"], spec["confidence"], baskets) for spec in specs
              if spec["b"] is not None and can_compare(spec["a"], spec["b"], baskets)]
@@ -158,35 +154,35 @@ def views_from_specs(specs, baskets, momentum_confidence = None, R = None):
 
 
 def build_views(views, lines, implied_mu):
-    """Translates the cards into what the formulas need: P (which markets), Q (what each view says) and the confidence.
-
-    Q is the gap that the SAA assumes plus the strength the client chose.
-    """
+    """Translates the cards into the numbers the formulas need: P, Q and the confidence of each view."""
     P = np.zeros((len(views), len(lines)))
     for k, view in enumerate(views):
         for name, weight in view.weights:
             P[k, lines.index(name)] = weight
+    if not np.allclose(P.sum(axis = 1), 0):
+        raise ValueError("Every view must add up to 0: what is bought is paid by what is sold.")
+    # Q is not typed by the client: they can't know the gap that the SAA already assumes between two markets.
+    # So Q = what the SAA assumes (P @ implied_mu) + the strength they chose. A strength of 0 changes nothing
     Q = np.array([P[k] @ implied_mu + view.size for k, view in enumerate(views)])
     confidence = np.array([view.confidence for view in views])
     return P, Q, confidence
 
 
 def momentum_12_1(R):
-    """Momentum of each line: its return over the last 12 months, leaving out the most recent month."""
+    """Return of each line over the last 12 months, without the most recent month."""
     momentum = (1 + R.iloc[-12:-1]).prod() - 1
     return momentum
 
 
 def momentum_groups(R):
-    """The third of the markets shown with the best momentum, and the third with the worst (R: returns of the markets shown)."""
+    """The third of the markets with the best momentum, and the third with the worst."""
     ranking = momentum_12_1(R).sort_values(ascending = False)
     n = len(ranking) // 3                                                # number of markets in the top and in the bottom group
     return list(ranking.index[:n]), list(ranking.index[-n:])
 
 
 def momentum_view(R, baskets, size = MOMENTUM_SIZE, confidence = MOMENTUM_CONFIDENCE):
-    """A ready-made view for a client who has no opinion: the third of the markets with the best momentum
-    beats the third with the worst. US Large Cap counts as one market (its sectors in the S&P 500 weights)."""
+    """A ready-made view for a client with no opinion: the best third of the markets beats the worst third."""
     top, bottom = momentum_groups(R)
     p = baskets[top].mean(axis = 1) - baskets[bottom].mean(axis = 1)
     weights = tuple((name, weight) for name, weight in p.items() if weight != 0)
@@ -194,25 +190,10 @@ def momentum_view(R, baskets, size = MOMENTUM_SIZE, confidence = MOMENTUM_CONFID
 
 
 def build_taa(saa_result, profile, views, te_max = None):
-    """Runs everything for one profile and returns the results in one dictionary, ready to be displayed.
+    """Runs everything for one profile and returns the results in a dictionary for the pages (keys at the bottom).
 
-    Steps: the returns assumed by the SAA, then the client's views, then the new expected returns, then the best
-    portfolio that stays close to the SAA. Views with a confidence of 0 are ignored.
-
-    Black-Litterman runs on the lines held (the 11 sectors apart). The results are shown by market, the sectors
-    added up in US Large Cap (its return is the one of the S&P 500 basket); "sectors" gives the detail.
-
-    The dictionary holds:
-    - weights: the weights of the SAA and of the portfolio with views, market by market
-    - returns: the expected return of each market before and after the views
-    - sectors: for each sector, its weight in the SAA and with views, and its expected return before and after
-    - weights_held, returns_held: the same as weights and returns, line held by line held
-    - views: for each view, the gap assumed by the SAA, what the client said, the confidence and the result
-    - expected_return, vol, cash: for the SAA and for the portfolio with views
-    - te, te_max: tracking error of the new portfolio, and the limit of the profile
-    - metrics: extra return expected from the views, and information ratio
-    - risk, target_vol, SR_x0, implied_phi: share of the risk of each line, volatility target of the profile, and
-      Sharpe ratio and risk aversion of the SAA
+    We work on the lines held (the 11 sectors apart). The results are added up by market, and "sectors" keeps the
+    detail. Views with a confidence of 0 are ignored.
     """
     S_held = saa_result["S_held"]
     lines = list(S_held.columns)                                         # lines held, the 11 sectors apart

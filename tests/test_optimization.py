@@ -136,6 +136,53 @@ def test_a_view_stops_when_the_market_sold_is_empty(results):
     assert np.allclose(others["With views"], others["SAA"])
 
 
+@pytest.mark.parametrize("cur", saa.CURRENCIES)
+@pytest.mark.parametrize("profile", saa.PROFILES)
+@pytest.mark.parametrize("a, b", [("Equity", "Gov. Bonds"), ("US Information Technology Sector", "US Health Care Sector"), ("Gold", "Portfolio")])
+def test_a_view_does_not_change_the_cash(results, cur, profile, a, b):
+    """Two classes, two sectors, or a market against the portfolio: the cash stays the one of the SAA."""
+    res = results[cur]
+    taa = bl.build_taa(res, profile, [bl.make_view(a, b, 0.02, 0.6, bl.view_baskets(res, profile))])
+    assert np.isclose(taa["cash"]["With views"], taa["cash"]["SAA"], atol = 1e-8)
+
+
+@pytest.mark.parametrize("cur", saa.CURRENCIES)
+def test_a_view_between_two_lines_moves_only_these_two_by_equal_and_opposite_amounts(results, cur):
+    """Two lines far from their bounds: one gains what the other loses, no other line moves."""
+    res = results[cur]
+    taa = bl.build_taa(res, "Balanced", [bl.make_view("Gold", "Commodities", 0.01, 0.5, bl.view_baskets(res))])
+    w = taa["weights_held"]
+    tilt = w["With views"] - w["SAA"]
+    assert w.loc["Commodities", "With views"] > 0.001 and taa["te"] < 0.9 * bl.TE_MAX["Balanced"]      # neither a bound nor the limit is reached
+    assert tilt["Gold"] > 0 and np.isclose(tilt["Gold"], -tilt["Commodities"], atol = 1e-8)
+    assert np.allclose(tilt.drop(["Gold", "Commodities"]), 0, atol = 1e-8)
+
+
+def test_a_view_against_the_portfolio_is_paid_by_everything_else_in_proportion_to_the_saa(results):
+    """"Gold beats the portfolio": Gold goes up, every other line goes down by the same share of its SAA weight, the cash stays."""
+    res = results["CHF"]
+    taa = bl.build_taa(res, "Balanced", [bl.make_view("Gold", "Portfolio", 0.02, 0.5, bl.view_baskets(res, "Balanced"))])
+    w = taa["weights_held"]
+    tilt = w["With views"] - w["SAA"]
+    others = w["SAA"].drop("Gold")
+    assert tilt["Gold"] > 0 and (tilt.drop("Gold") < 0).all()
+    assert np.allclose(tilt.drop("Gold"), -tilt["Gold"] * others / others.sum(), atol = 3e-4)       # the solver stops a little before the exact optimum
+    assert np.isclose(taa["cash"]["With views"], taa["cash"]["SAA"], atol = 1e-8)
+
+
+def test_the_tracking_error_limit_shrinks_the_bet_without_changing_its_direction(results):
+    """The limit of the profile makes the bet smaller; as long as no bound is reached, the lines move the same way."""
+    res = results["CHF"]
+    view = bl.make_view("Gold", "Portfolio", 0.04, 0.9, bl.view_baskets(res, "Conservative"))
+    limited = bl.build_taa(res, "Conservative", [view])
+    free = bl.build_taa(res, "Conservative", [view], te_max = 1.0)
+    assert np.isclose(limited["te"], bl.TE_MAX["Conservative"], atol = 1e-4) and free["te"] > 1.5 * limited["te"]
+    assert free["weights_held"]["With views"].min() > 0                                        # no bound reached without the limit
+    a = limited["weights_held"]["With views"] - limited["weights_held"]["SAA"]
+    b = free["weights_held"]["With views"] - free["weights_held"]["SAA"]
+    assert a @ b / np.sqrt((a @ a) * (b @ b)) > 0.9999
+
+
 def test_active_metrics():
     """Information ratio = active return / tracking error; with no gap against the SAA, the ratio is 0."""
     cov_matrix = np.array([[0.04, 0.0], [0.0, 0.09]])

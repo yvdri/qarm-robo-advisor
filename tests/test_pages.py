@@ -6,7 +6,7 @@ import pytest
 from streamlit.testing.v1 import AppTest
 
 from src import black_litterman as bl
-from src import saa
+from src import profile, saa
 
 PAGES = Path(__file__).resolve().parents[1] / "app_pages"
 
@@ -26,12 +26,16 @@ def test_page_runs_without_an_exception(name):
     assert not run_page(name).exception
 
 
-def test_views_page_adds_a_quick_view_and_shows_its_effect():
+def add_this_view(at):
+    [button for button in at.button if button.label == "Add this view"][0].click().run()
+
+
+def test_views_page_adds_a_view_and_shows_its_effect():
     at = run_page("2_Views.py")
     assert not at.metric                                         # no view yet: nothing to show
-    at.button(key="quick_0").click().run()
+    add_this_view(at)                                            # the builder starts with Emerging Markets against US Large Cap
     assert not at.exception
-    assert [metric.label for metric in at.metric] == ["Expected return", "Tracking error", "Information ratio", "Volatility", "Cash"]
+    assert [metric.label for metric in at.metric] == ["Expected return", "Tracking error", "Information ratio", "Volatility"]   # no cash: it is the one of the SAA
     tracking_error = float(at.metric[1].value.strip("%")) / 100
     assert 0 < tracking_error <= 0.02                            # inside the budget of the Balanced profile
     helps = {metric.label: metric.help for metric in at.metric}  # each figure has a short help
@@ -39,31 +43,66 @@ def test_views_page_adds_a_quick_view_and_shows_its_effect():
     assert "not the change of volatility" in helps["Tracking error"]
 
 
+def test_views_page_has_no_momentum_switch_and_no_quick_views():
+    """The momentum view and the one-click views are not offered for now: the builder is the only way to add a view."""
+    at = run_page("2_Views.py")
+    assert not at.toggle
+    assert not [button for button in at.button if str(button.key).startswith("quick_")]
+    assert not any("momentum" in markdown.value.lower() for markdown in at.markdown)
+
+
+def test_the_profile_page_leads_to_the_views_page():
+    """AppTest has no navigation: the page that it cannot find is the one the button points to."""
+    answers = {question: list(spec["options"])[1] for question, spec in profile.QUESTIONS.items()}
+    at = run_page("1_Profile.py", answers=answers, q_step=len(answers))
+    assert not at.exception
+    next_button = [button for button in at.button if button.label == "Next: my views →"][0]
+    assert not [button for button in at.button if "portfolio" in button.label.lower()]
+    at = next_button.click().run()
+    assert "app_pages/2_Views.py" in at.exception[0].message
+
+
 def test_the_other_market_is_of_the_same_level():
-    """A class is compared with another class, a market with another market."""
+    """A class is compared with another class, a market with another market, a sector with another sector; each choice can
+    also be compared with the portfolio."""
+    portfolio = "Portfolio (your whole SAA)"
     at = run_page("2_Views.py")
     at.selectbox(key="new_a").set_value("Equity").run()
     assert not at.exception
-    assert set(at.selectbox(key="new_b").options) == {"Gov. Bonds (asset class)", "Credit (asset class)", "Alternatives (asset class)"}
+    assert set(at.selectbox(key="new_b").options) == {"Gov. Bonds (asset class)", "Credit (asset class)", "Alternatives (asset class)", portfolio}
     at.selectbox(key="new_a").set_value("Gold").run()
     assert not at.exception
     options = at.selectbox(key="new_b").options
-    assert "Gold" not in options and not any("asset class" in option or "S&P 500" in option for option in options)
+    assert "Gold" not in options and portfolio in options and not any("asset class" in option or "S&P 500" in option for option in options)
     at.selectbox(key="new_a").set_value("US Information Technology Sector").run()
     assert not at.exception
     options = at.selectbox(key="new_b").options
-    assert len(options) == 10 and all("Sector (S&P 500)" in option for option in options)
+    assert len(options) == 11 and portfolio in options and all("Sector (S&P 500)" in option for option in options if option != portfolio)
+    at.selectbox(key="new_a").set_value(portfolio).run()
+    assert not at.exception
+    assert len(at.selectbox(key="new_b").options) == 12 + 4 + 11           # everything but the portfolio itself
+
+
+def test_each_view_shows_what_the_saa_assumes_what_you_say_and_what_the_portfolio_does():
+    specs = [{"id": 1, "a": "Gold", "b": "Portfolio", "size": 0.02, "confidence": 0.5},
+             {"id": 2, "a": "US Information Technology Sector", "b": "US Health Care Sector", "size": 0.02, "confidence": 0.5}]
+    at = run_page("2_Views.py", view_specs=specs)
+    assert not at.exception
+    captions = [caption.value for caption in at.caption]
+    for start in ["**Our SAA assumes:** Gold", "**Your view:**", "**After Black-Litterman:**", "**Effect:** Gold ↑, everything else ↓ in proportion to your SAA",
+                  "**Effect:** US Information Technology Sector ↑, US Health Care Sector ↓, the rest does not move"]:
+        assert any(caption.startswith(start) for caption in captions), start
 
 
 def test_views_page_refuses_a_sixth_view():
-    at = run_page("2_Views.py")
-    for i in range(4):
-        at.button(key=f"quick_{i}").click().run()
-    at.button(key="quick_4").click().run()                       # 5th view
+    pairs = [("Gold", "Commodities"), ("Equity", "Gov. Bonds"), ("Europe Equity", "Japan Equity"),
+             ("US Information Technology Sector", "US Health Care Sector"), ("Credit", "Alternatives")]
+    specs = [{"id": i, "a": a, "b": b, "size": 0.02, "confidence": 0.5} for i, (a, b) in enumerate(pairs, start=1)]
+    at = run_page("2_Views.py", view_specs=specs)
     assert len(at.session_state["view_specs"]) == 5
     at.selectbox(key="new_a").set_value("Japan Equity")
     at.selectbox(key="new_b").set_value("Europe Equity")
-    [button for button in at.button if button.label == "Add this view"][0].click().run()
+    add_this_view(at)
     assert len(at.session_state["view_specs"]) == 5
     assert "5 views at most" in at.session_state["views_message"]
 
@@ -72,14 +111,22 @@ def test_portfolio_page_shows_the_portfolio_with_views():
     specs = [{"id": 1, "a": "Emerging Markets Equity", "b": "US Large Cap Equity", "size": 0.02, "confidence": 0.5}]
     at = run_page("3_Portfolio.py", view_specs=specs)
     assert not at.exception
-    assert "With your views" in [subheader.value for subheader in at.subheader]
-    assert "Tracking error" in [metric.label for metric in at.metric]
-    assert "Expected return" in [metric.label for metric in at.metric]
+    assert [subheader.value for subheader in at.subheader][:2] == ["Balanced portfolio in CHF", "Holdings"]   # one portfolio, SAA and views together
+    assert [metric.label for metric in at.metric][:4] == ["Expected return", "Tracking error", "Information ratio", "Volatility"]
+    assert not [button for button in at.button if button.label == "Add my views →"]
 
 
-def test_a_sector_view_shows_the_detail_of_us_large_cap():
+def test_portfolio_page_without_views_is_the_saa():
+    at = run_page("3_Portfolio.py")
+    assert not at.exception
+    assert "Tracking error" not in [metric.label for metric in at.metric]
+    assert [button for button in at.button if button.label == "Add my views →"]
+    assert [subheader.value for subheader in at.subheader][:2] == ["Balanced portfolio in CHF", "Holdings"]
+
+
+def test_a_sector_view_shows_the_detail_of_us_large_cap_on_the_portfolio_page_only():
     specs = [{"id": 1, "a": "US Information Technology Sector", "b": "US Health Care Sector", "size": 0.02, "confidence": 0.5}]
-    for page in ["2_Views.py", "3_Portfolio.py"]:
-        at = run_page(page, view_specs=specs)
-        assert not at.exception
-        assert any("Inside US Large Cap" in markdown.value for markdown in at.markdown)
+    portfolio, views = run_page("3_Portfolio.py", view_specs=specs), run_page("2_Views.py", view_specs=specs)
+    assert not portfolio.exception and not views.exception
+    assert any("Inside US Large Cap" in markdown.value for markdown in portfolio.markdown)
+    assert not any("Inside US Large Cap" in markdown.value for markdown in views.markdown)

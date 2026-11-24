@@ -18,13 +18,16 @@ with left:
 
 st.write("")
 st.write("")
-c1, c2, c3 = st.columns(3)
+c1, c2, c3, c4 = st.columns(4)
 with c1:
     st.subheader("1 · Your profile")
     st.write("A short questionnaire measures how much risk you can afford and how much you are willing to take.")
 with c2:
-    st.subheader("2 · Your portfolio")
-    st.write("Risk is shared across four asset classes, then mixed with cash to reach your target volatility.")
+    st.subheader("2 · Your views")
+    st.write("Tell us what you think of the markets: your views move the portfolio a little, within a limit set by your profile.")
 with c3:
-    st.subheader("3 · Your analyses")
+    st.subheader("3 · Your portfolio")
+    st.write("Risk is shared across four asset classes, then mixed with cash to reach your target volatility.")
+with c4:
+    st.subheader("4 · Your analyses")
     st.write("See how today's portfolio would have behaved in 2008, March 2020 and 2022.")

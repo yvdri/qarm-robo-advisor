@@ -147,6 +147,45 @@ def test_a_view_compares_two_classes_two_markets_or_two_sectors(saa_result):
     assert [view.label for view in bl.views_from_specs(specs, baskets)] == ["Gold beats Commodities by 2.0% more than assumed"]
 
 
+def test_a_view_can_be_about_the_rest_of_the_portfolio(saa_result):
+    """Any choice can be compared with the portfolio (the SAA without its cash, rescaled to 1), in both directions."""
+    baskets = bl.view_baskets(saa_result, "Balanced")
+    x0 = saa_result["held_weights"].loc["Balanced", baskets.index]
+    assert np.allclose(baskets[bl.PORTFOLIO], x0 / x0.sum()) and np.isclose(baskets[bl.PORTFOLIO].sum(), 1)
+    for a in ["Equity", "Gold", "US Large Cap Equity", "US Information Technology Sector"]:
+        assert bl.can_compare(a, bl.PORTFOLIO, baskets) and bl.can_compare(bl.PORTFOLIO, a, baskets)
+    assert not bl.can_compare(bl.PORTFOLIO, bl.PORTFOLIO, baskets)
+    assert not bl.can_compare("Gold", bl.PORTFOLIO, bl.view_baskets(saa_result))                # no profile given: no portfolio to compare with
+    view = bl.make_view("Gold", bl.PORTFOLIO, 0.02, 0.5, baskets)
+    expected = -baskets[bl.PORTFOLIO]
+    expected["Gold"] += 1
+    assert np.allclose(pd.Series(dict(view.weights)).reindex(baskets.index, fill_value = 0), expected)
+
+
+def test_every_view_adds_up_to_zero(saa_result):
+    """Whatever the two choices, what a view buys is paid by what it sells: each row of P adds up to 0."""
+    baskets = bl.view_baskets(saa_result, "Balanced")
+    lines = list(baskets.index)
+    pairs = [(a, b) for a in baskets.columns for b in baskets.columns if bl.can_compare(a, b, baskets)]
+    assert len(pairs) > 100
+    views = [bl.make_view(a, b, 0.02, 0.5, baskets) for a, b in pairs]
+    P, Q, confidence = bl.build_views(views, lines, np.zeros(len(lines)))
+    assert np.allclose(P.sum(axis = 1), 0)
+    with pytest.raises(ValueError):                                                              # a card that does not add up to 0 is refused
+        bl.build_views([bl.View("bad", (("Gold", 1.0),), 0.02, 0.5)], lines, np.zeros(len(lines)))
+
+
+def test_the_summary_under_a_view(prior, saa_result):
+    """Gap assumed by the SAA, gap aimed at by the view, and gap after Black-Litterman: it moves by the fraction c of the strength."""
+    baskets = bl.view_baskets(saa_result, "Balanced")
+    view = bl.make_view("Gold", "Commodities", 0.02, 0.5, baskets)
+    P, Q, mu_bar = posterior_of_one_view(prior, saa_result, view)
+    n = bl.view_summary("Gold", "Commodities", 0.02, pd.Series(prior["implied_mu"], index = prior["lines"]),
+                        pd.Series(mu_bar, index = prior["lines"]), baskets)
+    assert np.isclose(n["assumed"], n["return_a"] - n["return_b"]) and np.isclose(n["target"], n["assumed"] + 0.02)
+    assert np.isclose(n["posterior"], n["assumed"] + 0.5 * 0.02)
+
+
 def test_class_baskets_sum_to_one(saa_result):
     """A class is a basket of lines: its weights sum to 1, so a relative view between two classes sums to 0."""
     baskets = bl.view_baskets(saa_result)

@@ -1,14 +1,7 @@
-"""Final portfolio: the best portfolio for the new expected returns, within some limits.
+"""Final portfolio: the best one for the new expected returns, with some limits (see solve_QP).
 
-We look for the weights with the best balance between return and risk for the new expected returns (the ones
-that include the views), with the same risk aversion as the SAA. Without views we get the SAA back.
-
-The limits:
-- no short selling, and the weights add up to the same total as the SAA: the cash stays the one of the SAA, so a view
-  moves weight from one line to another (the "cash neutral" constraint of LN3, applied to the gap with the SAA);
-- the lines that no view is about keep their SAA weight: a view moves only the markets it names (if the market sold
-  reaches 0, the one bought stops there instead of being paid by other lines);
-- the portfolio cannot move further away from the SAA than the tracking error limit of the profile.
+It has the same risk aversion as the SAA, so without views we get the SAA back. Why the cash is fixed and why the
+tracking error is a limit are explained at the end of notebooks/04_black_litterman.ipynb (section 7).
 """
 
 import numpy as np
@@ -16,7 +9,7 @@ from scipy.optimize import minimize, LinearConstraint, NonlinearConstraint
 
 
 def QP(x, sigma, mu, gamma):
-    """What we minimise: half the variance of the portfolio, minus gamma times its expected return."""
+    """What we minimise: half the variance minus gamma times the expected return."""
     v = 0.5 * x.T @ sigma @ x - gamma * x.T @ mu
     return v
 
@@ -27,22 +20,18 @@ def tracking_error(x, x0, cov_matrix):
 
 
 def active_metrics(x, x0, mu_bar, cov_matrix, rf):
-    """What the views are expected to bring: the extra return against the SAA, the tracking error, and the
-    information ratio (extra return per unit of tracking error).
-
-    The extra return is counted above cash, so that the difference of cash between the two portfolios is included.
-    """
-    active_return = (x - x0) @ (mu_bar - rf)
+    """What the views bring against the SAA: the extra return, the tracking error and the information ratio."""
+    active_return = (x - x0) @ (mu_bar - rf)                             # above cash, so a difference of cash is counted
     te = tracking_error(x, x0, cov_matrix)
     information_ratio = active_return / te if te > 1e-12 else 0.0        # no gap with the SAA: ratio set to 0
     return {"active return": active_return, "tracking error": te, "information ratio": information_ratio}
 
 
 def solve_QP(mu_bar, cov_matrix, rf, gam, x0, te_max = None, fixed = None):
-    """Finds the weights of the final portfolio. They add up to the same total as x0, so the cash is the one of the SAA.
+    """Finds the weights of the final portfolio. They add up to the same total as x0, so the cash is the SAA's.
 
-    gam keeps the risk aversion of the SAA. x0 is the SAA: we start from it, and te_max is how far from it we
-    may go (no limit if te_max is None). fixed: True for the lines that keep their SAA weight (none if None).
+    gam is the risk aversion of the SAA, x0 the SAA, te_max the tracking error limit (none if None), and fixed
+    the lines that keep their SAA weight.
     """
     fixed = np.zeros(x0.shape, dtype = bool) if fixed is None else np.asarray(fixed, dtype = bool)
     free = ~fixed
@@ -56,8 +45,11 @@ def solve_QP(mu_bar, cov_matrix, rf, gam, x0, te_max = None, fixed = None):
         return x
 
     y0 = x0[free]
-    # no short selling, and the free lines add up to the same total as in the SAA: the cash stays the one of the SAA
+    # the cash comes from the SAA only, so a view can't change it: the total stays the same as in the SAA and a view buys
+    # A by selling B (this is why every view is relative and adds up to 0). And no short selling
     constraints = [LinearConstraint(np.ones(y0.shape), lb = y0.sum(), ub = y0.sum()), LinearConstraint(np.eye(y0.shape[0]), 0)]
+    # the tracking error is a limit set by the profile, not a target to reach. tau does not matter here (see omega), so there
+    # is nothing to calibrate: the views give the direction, the confidence gives the size, the limit only protects
     if te_max is not None:
         # only an upper bound: a lower bound at 0 would be active at the start (the SAA) and stop the solver there
         constraints = constraints + [NonlinearConstraint(lambda y: (full(y) - x0) @ cov_matrix @ (full(y) - x0), -np.inf, te_max ** 2)]
