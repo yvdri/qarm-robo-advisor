@@ -3,7 +3,7 @@
 ## Pitch
 Un conseiller en investissement automatisé (web app Streamlit) qui propose à chaque client un portefeuille d'ETF adapté à son profil, son horizon, sa monnaie et ses contraintes.
 - La **SAA** est construite par risk budgeting : elle ne repose que sur la covariance.
-- **Black-Litterman** ajoute une couche tactique à partir des views du client, ou de views momentum s'il n'en a pas.
+- **Black-Litterman** ajoute une couche tactique à partir des views du client (la view momentum, pour un client sans opinion, est codée mais pas proposée dans l'app pour le moment).
 - Les views ne peuvent jamais trop éloigner le portefeuille de sa SAA : l'écart est borné par un budget de tracking error propre au profil.
 
 Ce qui nous distingue : un même moteur sert des clients très différents, et l'app réagit en direct quand on modifie une contrainte ou une view. C'est ce que le prof testera en jouant le client.
@@ -18,7 +18,7 @@ Ce qui nous distingue : un même moteur sert des clients très différents, et l
 | Monnaie de référence | CHF, EUR, USD | Conversion des rendements, bloc d'actifs locaux |
 | Limites par classe | Bornes min/max saisies par le client | Contraintes de l'optimisation ; alerte si hors du cadre du profil |
 | Critères rédhibitoires | Géographies, secteurs, taille | Exclusion des ETF concernés |
-| Views (optionnel) | Absolues ou relatives, curseur de confiance 0–100 % | $P$, $Q$, $\Omega$ de Black-Litterman |
+| Views (optionnel) | Relatives seulement (« A bat B » : deux classes, deux marchés, deux secteurs du S&P 500, ou un choix contre le reste du portefeuille), chacune avec sa force et son curseur de confiance 0–100 % | $P$, $Q$, $\Omega$ de Black-Litterman ; le cash reste celui de la SAA |
 
 Le capital disponible n'est pas demandé : il ne joue aucun rôle dans l'optimisation.
 

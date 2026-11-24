@@ -66,16 +66,18 @@ Notation de la slide 6 : $\gamma$ est le coefficient devant $x^\top(\mu - r\math
 ## 4. Views → posterior (LN4) — `src/black_litterman.py`
 
 - **Views** : $P\mu = Q + \varepsilon$, avec $\varepsilon \sim \mathcal N(0, \Omega)$.
-  - View absolue, « EM = 7 % » : la ligne de $P$ vaut $e_{EM}^\top$ et $q = 7\%$.
-  - View relative, « Europe − US = 2 % » : la ligne de $P$ vaut $+1$ sur l'Europe et $-1$ sur les US, et $q = 2\%$.
+  - **Toutes nos views sont relatives** (« A bat B ») : la ligne de $P$ est $p = B\,s$, où $B$ est la matrice de composition des paniers (`view_baskets` : une colonne par choix, chaque colonne somme à 1, poids intra-panier fixes) et $s$ vaut $+1$ sur $A$, $-1$ sur $B$, $0$ ailleurs. Donc $\mathbf 1^\top p = 0$ (vérifié dans le code).
+  - Trois types de views : secteur contre secteur (dans la poche US) ; classe contre classe, ou marché contre marché ; actif ou classe contre le reste du portefeuille, $p = e_A - x_0 / \mathbf 1^\top x_0$ (panier « Portfolio »).
+  - Poids dans les paniers : US Large Cap = ses 11 secteurs au poids du S&P 500 (dernier mois) ; une classe = la matrice $A$ ; un marché ou un secteur = une ligne. Une view sur un panier se répartit donc dans les proportions normales du panier.
+  - **Pas de view absolue** : avec un budget fixé, une view absolue ($\mathbf 1^\top p = 1$) serait financée par la direction de variance minimale $\Sigma^{-1}\mathbf 1$ et ferait bouger des lignes que la view ne cite pas. Une view relative ($\mathbf 1^\top p = 0$) s'autofinance : $x^* - x_0$ est une combinaison des lignes de $P$, seuls les paniers de la view bougent.
 - **Incertitude du prior** : $\Gamma = \tau\Sigma$.
 - **Confiance $c_k \in (0, 1]$ → $\Omega$** (forme de type Idzorek) : $\omega_k = \frac{1 - c_k}{c_k}\,\tau\,p_k\Sigma p_k^\top$, et $\Omega = \mathrm{diag}(\omega_k)$.
   - Avec une seule view, le rendement de la view se déplace exactement d'une fraction $c$ : $p^\top\bar\mu = p^\top\tilde\mu + c\,(q - p^\top\tilde\mu)$. Avec $c = 100\%$, $\Omega = 0$ et la view s'impose.
   - ⚠ Ici $\Omega \propto \tau$, donc **$\tau$ s'annule** dans $\bar\mu$. Voir la décision ouverte n° 1 sur le budget de TE.
-  - **Taille d'une view relative** : la SAA suppose déjà un écart $p^\top\tilde\mu$ entre les deux côtés (grand pour actions contre obligations). Le client donne une *force* $s$ (1 %, 2 % ou 4 % par an) au-dessus de cet écart : $Q = p^\top\tilde\mu + s$. Pour une view absolue, $Q$ est le rendement attendu lui-même. Sans cela, « actions battent obligations de 2 % » *baisserait* un écart déjà supposé à 4 %.
+  - **Taille d'une view relative** : la SAA suppose déjà un écart $p^\top\tilde\mu$ entre les deux côtés (grand pour actions contre obligations). Le client donne une *force* $s$ (1 %, 2 % ou 4 % par an) au-dessus de cet écart : $Q = p^\top\tilde\mu + s$. Sans cela, « actions battent obligations de 2 % » *baisserait* un écart déjà supposé à 4 %.
   - Dans le lab LN4 (option B de la décision n° 1), $\Omega = \mathrm{diag}(\varpi_k^2)$ est donnée directement et $\tau$ est calibré avec `fsolve` pour viser un TE. Le notebook `04_black_litterman.ipynb` refait ce calcul (Exemple 4) avant d'utiliser la confiance.
 - **Posterior** : $\bar\mu = \tilde\mu + \Gamma P^\top(P\Gamma P^\top + \Omega)^{-1}(Q - P\tilde\mu)$.
-- **Views momentum** (si le client n'en a pas) :
+- **Views momentum** (si le client n'en a pas ; codées et testées, mais pas proposées dans l'app pour le moment) :
   - momentum 12-1 : $m_i = \prod_{s=t-12}^{t-2}(1 + R_{i,s}) - 1$ ;
   - view relative « tiers supérieur bat tiers inférieur » ($+1/n_{top}$ sur les meilleurs, $-1/n_{bottom}$ sur les moins bons) ;
   - confiance modérée (30–50 %) ; $q$ à calibrer (décision ouverte n° 8).
@@ -86,9 +88,10 @@ Notation de la slide 6 : $\gamma$ est le coefficient devant $x^\top(\mu - r\math
 
 $$x^* = \arg\min_x \tfrac12\,x^\top\Sigma x - \gamma\,x^\top(\bar\mu - r\mathbf 1), \qquad \gamma = \frac1\phi = \frac{\sigma(x_0)}{SR(x_0 | r)}$$
 résolu avec `scipy.optimize.minimize` comme dans le lab (`QP`, `LinearConstraint`), sous :
-- $\mathbf 1^\top x \le 1$ et $x \ge 0$ (le cash vaut $1 - \mathbf 1^\top x \ge 0$) ; on optimise donc sur les rendements en excès $\bar\mu - r\mathbf 1$ ;
+- $\mathbf 1^\top x = \mathbf 1^\top x_0$ et $x \ge 0$ : **le cash est fixé par la SAA** (vol cible → part risquée $k$ → cash $1 - k$) et les views ne le changent jamais, elles achètent une ligne en en vendant une autre ; on optimise sur les rendements en excès $\bar\mu - r\mathbf 1$ ;
+- les lignes qu'aucune view ne concerne gardent leur poids de la SAA (paramètre `fixed` de `solve_QP`) : une view ne fait bouger que ce qu'elle nomme ;
 - les mêmes bornes, limites et exclusions que la SAA ;
-- option A de la décision n° 1 : $\sigma(x^* | x_0) = \sqrt{(x^* - x_0)^\top\Sigma(x^* - x_0)} \le TE^*$.
+- option A de la décision n° 1 : $\sigma(x^* | x_0) = \sqrt{(x^* - x_0)^\top\Sigma(x^* - x_0)} \le TE^*$. C'est une **limite**, pas une cible : les views donnent la direction, la confiance donne la taille, la limite ne fait que réduire les paris sans changer leur direction. Une égalité $= TE^*$ forcerait une view peu confiante à prendre tout le budget, et sans view la direction serait indéterminée.
 
 À retenir :
 - **On utilise $\Sigma$ et non $\bar\Sigma$**, comme le dit la slide « Choice of covariance matrices » du LN4.
