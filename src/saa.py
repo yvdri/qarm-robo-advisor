@@ -169,4 +169,6 @@ def build_saa(cur, data=None, sector_weights=None):
         "line_class": pd.concat([pd.Series({"Cash": "Cash"}), A.idxmax(axis=1)]),
         "S_lines": S_lines, "mu_hat": 12 * R.mean(), "rf": 12 * r_cash.mean(), "A": A, "returns": R,
         "us_weights": us_weights,
+        # The same at the level of the lines held (the 11 sectors apart), for the views (Black-Litterman)
+        "S_held": cov_held, "A_held": A_held, "held_weights": W[CLASSES] @ A_held.T,
     }

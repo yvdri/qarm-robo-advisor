@@ -119,3 +119,15 @@ def test_history_of_us_line_follows_sp500():
     R = saa.history_returns(data[saa.SECTORS], saa.load_sector_weights())
     gap = R[saa.US_LINE] - data[saa.US_LINE]
     assert gap.std() * np.sqrt(12) < 0.001   # tracking error below 0.1% a year
+
+
+@pytest.mark.parametrize("cur", saa.CURRENCIES)
+def test_the_lines_held_add_up_to_the_lines_shown(cur):
+    """The weights and the covariance of the lines held (sectors apart) give back the ones shown (one US line)."""
+    res = saa.build_saa(cur)
+    held = res["held_weights"]
+    shown = saa.by_line(held)
+    assert np.allclose(shown, res["line_weights"][shown.columns])
+    x = held.loc["Balanced", res["S_held"].columns].values
+    y = res["line_weights"].loc["Balanced", res["S_lines"].columns].values
+    assert np.isclose(x @ res["S_held"].values @ x, y @ res["S_lines"].values @ y)

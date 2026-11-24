@@ -39,20 +39,20 @@ def test_views_page_adds_a_quick_view_and_shows_its_effect():
     assert "not the change of volatility" in helps["Tracking error"]
 
 
-def test_a_new_absolute_view_starts_above_what_the_portfolio_assumes():
-    """The expected return of a new view starts 2% above the return assumed for its market, not at a fixed number."""
-    res = saa.build_saa("CHF")
-    baskets = bl.view_baskets(res["A"])
-    prior = bl.build_taa(res, "Balanced", [])["returns"]["Prior"]
+def test_the_other_market_is_of_the_same_level():
+    """A class is compared with another class, a market with another market."""
     at = run_page("2_Views.py")
-    at.segmented_control(key="new_kind").set_value("returns").run()
-    for market in ["Emerging Markets Equity", "Gold", "Equity"]:
-        at.selectbox(key="new_a").set_value(market).run()
-        starts_at = at.number_input(key=f"new_return_{market}").value
-        assert abs(starts_at - 100 * (bl.assumed_return(market, None, prior, baskets) + bl.START_ABOVE)) <= 0.25 + 1e-9      # rounded to 0.5 point
-    [button for button in at.button if button.label == "Add this view"][0].click().run()
-    card = [caption.value for caption in at.caption if caption.value.startswith("Assumed by your portfolio") and "Your view" in caption.value]
-    assert len(card) == 1 and "above that" in card[0]
+    at.selectbox(key="new_a").set_value("Equity").run()
+    assert not at.exception
+    assert set(at.selectbox(key="new_b").options) == {"Gov. Bonds (asset class)", "Credit (asset class)", "Alternatives (asset class)"}
+    at.selectbox(key="new_a").set_value("Gold").run()
+    assert not at.exception
+    options = at.selectbox(key="new_b").options
+    assert "Gold" not in options and not any("asset class" in option or "S&P 500" in option for option in options)
+    at.selectbox(key="new_a").set_value("US Information Technology Sector").run()
+    assert not at.exception
+    options = at.selectbox(key="new_b").options
+    assert len(options) == 10 and all("Sector (S&P 500)" in option for option in options)
 
 
 def test_views_page_refuses_a_sixth_view():
@@ -75,3 +75,11 @@ def test_portfolio_page_shows_the_portfolio_with_views():
     assert "With your views" in [subheader.value for subheader in at.subheader]
     assert "Tracking error" in [metric.label for metric in at.metric]
     assert "Expected return" in [metric.label for metric in at.metric]
+
+
+def test_a_sector_view_shows_the_detail_of_us_large_cap():
+    specs = [{"id": 1, "a": "US Information Technology Sector", "b": "US Health Care Sector", "size": 0.02, "confidence": 0.5}]
+    for page in ["2_Views.py", "3_Portfolio.py"]:
+        at = run_page(page, view_specs=specs)
+        assert not at.exception
+        assert any("Inside US Large Cap" in markdown.value for markdown in at.markdown)

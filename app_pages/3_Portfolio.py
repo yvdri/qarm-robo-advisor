@@ -152,3 +152,4 @@ else:
             "Risk, with views": st.column_config.NumberColumn("Risk, with views", format="%.1f%%"),
         },
     )
+    ui.sector_detail(taa)                                               # inside US Large Cap, when a view changes its split

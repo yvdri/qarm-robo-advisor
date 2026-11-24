@@ -5,6 +5,7 @@ what matters (buttons, main line, equity), big rounded cards, bold Space Grotesk
 Inter for text. Colours are also in .streamlit/config.toml (theme): change both together.
 """
 
+import pandas as pd
 import streamlit as st
 
 from src import black_litterman as bl
@@ -70,7 +71,7 @@ def client_views(res):
     """Views of the client, built from the specs that the Views page keeps in st.session_state."""
     momentum = st.session_state.get("momentum_spec", {})
     momentum_confidence = momentum["confidence"] if momentum.get("on") else None
-    return bl.views_from_specs(st.session_state.get("view_specs", []), bl.view_baskets(res["A"]), momentum_confidence, res["returns"])
+    return bl.views_from_specs(st.session_state.get("view_specs", []), bl.view_baskets(res), momentum_confidence, res["returns"])
 
 
 def views_effect(taa, profile):
@@ -95,10 +96,47 @@ def views_effect(taa, profile):
               help=f"How much the portfolio itself moves, per year (SAA: {vol['SAA']:.1%}). The small figure is the change against the SAA. "
                    f"Target of your {profile} profile: {taa['target_vol']:.1%}.")
     c5.metric("Cash", f"{cash['With views']:.0%}", f"{round(100 * (cash['With views'] - cash['SAA']), 1) + 0.0:+.1f} pts",
-              delta_color="off", delta_arrow="off", help=f"Share of the portfolio kept in cash (SAA: {cash['SAA']:.0%}).")
+              delta_color="off", delta_arrow="off",
+              help=f"Share of the portfolio kept in cash. It stays the one of your SAA ({cash['SAA']:.0%}): "
+                   "your views move weight from one market to another, they do not change how much is invested.")
     if vol["With views"] > taa["target_vol"] + 0.0005:                                          # alert 3
         st.warning(f"With your views the volatility is {vol['With views']:.1%}, above the {taa['target_vol']:.1%} target of your {profile} profile.",
                    title="More risk than your target")
+
+
+def sector_detail(taa):
+    """Inside US Large Cap: the weight of each S&P 500 sector, in the SAA and with the views.
+
+    Shown only when the views change how US Large Cap is split between its sectors (a sector view does; a view on
+    US Large Cap as a whole moves all its sectors together and keeps the split).
+    """
+    sectors = taa["sectors"]
+    share = sectors[["SAA", "With views"]] / sectors[["SAA", "With views"]].sum()     # share of each sector in US Large Cap
+    if (share["With views"] - share["SAA"]).abs().max() < 0.0005:
+        return
+    table = pd.DataFrame({
+        "SAA": 100 * sectors["SAA"], "With views": 100 * sectors["With views"],
+        "Change, points": (100 * (sectors["With views"] - sectors["SAA"])).round(1) + 0.0,              # + 0.0: no "-0.0"
+        "Share, SAA": 100 * share["SAA"], "Share, with views": 100 * share["With views"],
+        "Return, assumed": 100 * sectors["Prior"], "Return, with views": 100 * sectors["Posterior"],
+    })
+    table.index = [name.removeprefix("US ").removesuffix(" Sector") for name in table.index]
+    top = float(table[["SAA", "With views"]].max().max())
+    st.markdown("**Inside US Large Cap: the S&P 500 sectors**")
+    st.dataframe(
+        table, width="stretch", height=38 + 35 * len(table), alt="Table of the weight of each S&P 500 sector, in the SAA and with your views",
+        column_config={
+            "SAA": st.column_config.ProgressColumn("Weight, SAA", format="%.1f%%", min_value=0, max_value=top),
+            "With views": st.column_config.ProgressColumn("Weight with views", format="%.1f%%", min_value=0, max_value=top),
+            "Change, points": st.column_config.NumberColumn("Change, points", format="%+.1f"),
+            "Share, SAA": st.column_config.NumberColumn("Share of US Large Cap, SAA", format="%.1f%%"),
+            "Share, with views": st.column_config.NumberColumn("Share, with views", format="%.1f%%"),
+            "Return, assumed": st.column_config.NumberColumn("Return assumed", format="%.1f%%"),
+            "Return, with views": st.column_config.NumberColumn("Return with views", format="%.1f%%"),
+        },
+    )
+    st.caption("Weights in points of the whole portfolio; shares in % of US Large Cap. In the SAA the sectors have "
+               "their S&P 500 weights: a sector view moves weight from one sector to another.")
 
 
 def page_label(text):

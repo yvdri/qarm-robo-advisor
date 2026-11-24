@@ -4,7 +4,10 @@ We look for the weights with the best balance between return and risk for the ne
 that include the views), with the same risk aversion as the SAA. Without views we get the SAA back.
 
 The limits:
-- no short selling, and the weights add up to at most 1 (what is left is cash), so we work with the returns above cash;
+- no short selling, and the weights add up to the same total as the SAA: the cash stays the one of the SAA, so a view
+  moves weight from one line to another (the "cash neutral" constraint of LN3, applied to the gap with the SAA);
+- the lines that no view is about keep their SAA weight: a view moves only the markets it names (if the market sold
+  reaches 0, the one bought stops there instead of being paid by other lines);
 - the portfolio cannot move further away from the SAA than the tracking error limit of the profile.
 """
 
@@ -35,16 +38,29 @@ def active_metrics(x, x0, mu_bar, cov_matrix, rf):
     return {"active return": active_return, "tracking error": te, "information ratio": information_ratio}
 
 
-def solve_QP(mu_bar, cov_matrix, rf, gam, x0, te_max = None):
-    """Finds the weights of the final portfolio (the cash is what is left: 1 minus the sum of the weights).
+def solve_QP(mu_bar, cov_matrix, rf, gam, x0, te_max = None, fixed = None):
+    """Finds the weights of the final portfolio. They add up to the same total as x0, so the cash is the one of the SAA.
 
     gam keeps the risk aversion of the SAA. x0 is the SAA: we start from it, and te_max is how far from it we
-    may go (no limit if te_max is None).
+    may go (no limit if te_max is None). fixed: True for the lines that keep their SAA weight (none if None).
     """
-    # no short selling, and the weights add up to at most 1 (the rest is cash)
-    constraints = [LinearConstraint(np.ones(x0.shape), ub = 1), LinearConstraint(np.eye(x0.shape[0]), 0)]
+    fixed = np.zeros(x0.shape, dtype = bool) if fixed is None else np.asarray(fixed, dtype = bool)
+    free = ~fixed
+    optimized_weights = x0.astype(float).copy()                          # a fixed line keeps its SAA weight
+    if not free.any():
+        return optimized_weights
+
+    def full(y):                                                         # the whole portfolio, from the weights of the free lines
+        x = x0.astype(float).copy()
+        x[free] = y
+        return x
+
+    y0 = x0[free]
+    # no short selling, and the free lines add up to the same total as in the SAA: the cash stays the one of the SAA
+    constraints = [LinearConstraint(np.ones(y0.shape), lb = y0.sum(), ub = y0.sum()), LinearConstraint(np.eye(y0.shape[0]), 0)]
     if te_max is not None:
-        constraints = constraints + [NonlinearConstraint(lambda x: (x - x0) @ cov_matrix @ (x - x0), 0, te_max ** 2)]
-    res = minimize(QP, x0, args = (cov_matrix, mu_bar - rf, gam), options = {'disp': False, 'ftol': 1e-12}, constraints = constraints)
-    optimized_weights = res.x
+        # only an upper bound: a lower bound at 0 would be active at the start (the SAA) and stop the solver there
+        constraints = constraints + [NonlinearConstraint(lambda y: (full(y) - x0) @ cov_matrix @ (full(y) - x0), -np.inf, te_max ** 2)]
+    res = minimize(lambda y: QP(full(y), cov_matrix, mu_bar - rf, gam), y0, options = {'disp': False, 'ftol': 1e-12}, constraints = constraints)
+    optimized_weights = full(res.x)
     return optimized_weights

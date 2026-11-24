@@ -14,9 +14,9 @@ def results():
 
 def strong_views(res):
     """Two strong views, with a confidence of 100%, to push the portfolio as far as it can go."""
-    baskets = bl.view_baskets(res["A"])
+    baskets = bl.view_baskets(res)
     return [bl.make_view("Emerging Markets Equity", "US Large Cap Equity", 0.04, 1.0, baskets),
-            bl.make_view("Gold", None, 0.12, 1.0, baskets)]
+            bl.make_view("Gold", "Commodities", 0.04, 1.0, baskets)]
 
 
 @pytest.mark.parametrize("cur", saa.CURRENCIES)
@@ -31,12 +31,11 @@ def test_no_views_final_portfolio_equals_saa(results, cur, profile):
 @pytest.mark.parametrize("cur", saa.CURRENCIES)
 @pytest.mark.parametrize("profile", saa.PROFILES)
 def test_constraints_are_respected(results, cur, profile):
-    """No short selling, the weights add up to at most 1 (cash >= 0), and the tracking error stays under the limit."""
+    """No short selling, the cash stays the one of the SAA, and the tracking error stays under the limit."""
     taa = bl.build_taa(results[cur], profile, strong_views(results[cur]))
     x = taa["weights"]["With views"]
     assert x.min() >= -1e-8
-    assert x.sum() <= 1 + 1e-8
-    assert taa["cash"]["With views"] >= -1e-8
+    assert np.isclose(taa["cash"]["With views"], taa["cash"]["SAA"], atol = 1e-6)
     assert taa["te"] <= bl.TE_MAX[profile] + 1e-6
 
 
@@ -48,8 +47,8 @@ def test_a_strong_view_uses_the_whole_budget(results, profile):
 
 def test_views_with_zero_confidence_are_ignored(results):
     res = results["CHF"]
-    baskets = bl.view_baskets(res["A"])
-    ignored = bl.make_view("Gold", None, 0.10, 0.0, baskets)
+    baskets = bl.view_baskets(res)
+    ignored = bl.make_view("Gold", "Commodities", 0.04, 0.0, baskets)
     taa = bl.build_taa(res, "Balanced", [ignored])
     assert np.allclose(taa["weights"]["With views"], taa["weights"]["SAA"], atol = 1e-5)
     assert len(taa["views"]) == 0
@@ -75,17 +74,66 @@ def test_without_views_the_expected_return_of_the_saa_is_rf_plus_sharpe_times_vo
 
 def test_a_positive_view_raises_the_weight_of_the_favoured_line(results):
     res = results["CHF"]
-    baskets = bl.view_baskets(res["A"])
+    baskets = bl.view_baskets(res)
     taa = bl.build_taa(res, "Balanced", [bl.make_view("Emerging Markets Equity", "US Large Cap Equity", 0.02, 0.6, baskets)])
     tilt = taa["weights"]["With views"] - taa["weights"]["SAA"]
     assert tilt["Emerging Markets Equity"] > 0 > tilt["US Large Cap Equity"]
 
 
+@pytest.mark.parametrize("cur", saa.CURRENCIES)
+@pytest.mark.parametrize("a, b", [("Gold", "Commodities"), ("Emerging Markets Equity", "US Large Cap Equity"), ("Gov. Bonds", "Equity"),
+                                  ("US Information Technology Sector", "US Health Care Sector")])
+def test_a_view_moves_only_its_two_markets(results, cur, a, b):
+    """The portfolio buys the first market and sells the second: the other lines and the cash do not move."""
+    res = results[cur]
+    baskets = bl.view_baskets(res)
+    taa = bl.build_taa(res, "Balanced", [bl.make_view(a, b, 0.02, 0.5, baskets)])
+    tilt = taa["weights_held"]["With views"] - taa["weights_held"]["SAA"]
+    others = (baskets[a] == 0) & (baskets[b] == 0)
+    assert tilt[baskets[a] > 0].sum() > 0 > tilt[baskets[b] > 0].sum()
+    assert np.allclose(tilt[others], 0, atol = 1e-8)                    # the lines that no view is about keep their weight
+    assert np.isclose(taa["cash"]["With views"], taa["cash"]["SAA"], atol = 1e-6)
+
+
+def test_a_sector_view_keeps_us_large_cap_and_the_other_markets(results):
+    """A sector view moves weight between two sectors inside US Large Cap: the markets shown and the cash do not move."""
+    res = results["USD"]
+    baskets = bl.view_baskets(res)
+    taa = bl.build_taa(res, "Balanced", [bl.make_view("US Information Technology Sector", "US Health Care Sector", 0.02, 0.5, baskets)])
+    assert np.allclose(taa["weights"]["With views"], taa["weights"]["SAA"], atol = 1e-8)
+    change = taa["sectors"]["With views"] - taa["sectors"]["SAA"]
+    assert change["US Information Technology Sector"] > 0.005 and change["US Health Care Sector"] < -0.005
+    assert 0 < taa["te"] <= bl.TE_MAX["Balanced"] + 1e-6
+
+
+def test_without_views_the_sectors_keep_their_sp500_weights(results):
+    """The SAA holds US Large Cap through its sectors, in today's S&P 500 weights; the markets shown add the sectors up."""
+    res = results["USD"]
+    taa = bl.build_taa(res, "Balanced", [])
+    share = taa["sectors"]["SAA"] / taa["sectors"]["SAA"].sum()
+    us = res["us_weights"][bl.SECTORS]
+    assert np.allclose(share, us / us.sum())
+    assert np.isclose(taa["weights"].loc["US Large Cap Equity", "SAA"], taa["sectors"]["SAA"].sum())
+    assert np.allclose(taa["weights"]["SAA"], res["line_weights"].loc["Balanced", taa["weights"].index])
+
+
 def test_more_confidence_means_a_larger_tracking_error(results):
     res = results["CHF"]
-    baskets = bl.view_baskets(res["A"])
-    te = [bl.build_taa(res, "Balanced", [bl.make_view("Europe Equity", "Japan Equity", 0.01, c, baskets)])["te"] for c in (0.2, 0.5, 0.9)]
+    baskets = bl.view_baskets(res)
+    te = [bl.build_taa(res, "Balanced", [bl.make_view("Equity", "Gov. Bonds", 0.01, c, baskets)])["te"] for c in (0.2, 0.5, 0.9)]
     assert te[0] < te[1] < te[2]
+
+
+def test_a_view_stops_when_the_market_sold_is_empty(results):
+    """When the market sold reaches 0, the market bought stops there: no other line pays for the view."""
+    res = results["CHF"]
+    baskets = bl.view_baskets(res)
+    taa = bl.build_taa(res, "Balanced", [bl.make_view("Europe Equity", "Japan Equity", 0.04, 0.9, baskets)])
+    w = taa["weights_held"]
+    assert np.isclose(w.loc["Japan Equity", "With views"], 0, atol = 1e-8)
+    assert np.isclose(w.loc["Europe Equity", "With views"] - w.loc["Europe Equity", "SAA"], w.loc["Japan Equity", "SAA"])
+    others = w.drop(index = ["Europe Equity", "Japan Equity"])
+    assert np.allclose(others["With views"], others["SAA"])
 
 
 def test_active_metrics():

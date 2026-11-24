@@ -49,13 +49,15 @@ def saa_result():
 
 @pytest.fixture(scope="module")
 def prior(saa_result):
-    """Covariance, mean returns, cash rate, risky weights of the SAA (Balanced) and its implied returns."""
-    S_lines = saa_result["S_lines"]
-    lines = list(S_lines.columns)
-    x0 = saa_result["line_weights"].loc["Balanced", lines].values
-    SR_x0 = bl.historical_sharpe(x0, S_lines.values, saa_result["mu_hat"][lines].values, saa_result["rf"])
-    implied_phi, implied_mu = bl.implied_returns(x0, S_lines.values, SR_x0, saa_result["rf"])
-    return dict(lines = lines, cov_matrix = S_lines.values, x0 = x0, rf = saa_result["rf"], implied_mu = implied_mu)
+    """Covariance, mean returns, cash rate, risky weights of the SAA (Balanced) and its implied returns, line held by line held."""
+    S_held = saa_result["S_held"]
+    lines = list(S_held.columns)
+    x0 = saa_result["held_weights"].loc["Balanced", lines].values
+    shown = list(saa_result["S_lines"].columns)
+    SR_x0 = bl.historical_sharpe(saa_result["line_weights"].loc["Balanced", shown].values, saa_result["S_lines"].values,
+                                 saa_result["mu_hat"][shown].values, saa_result["rf"])
+    implied_phi, implied_mu = bl.implied_returns(x0, S_held.values, SR_x0, saa_result["rf"])
+    return dict(lines = lines, cov_matrix = S_held.values, x0 = x0, rf = saa_result["rf"], implied_mu = implied_mu)
 
 
 def test_prior_is_independent_of_cash_share(prior):
@@ -83,7 +85,7 @@ def posterior_of_one_view(prior, saa_result, view):
 @pytest.mark.parametrize("c", [0.2, 0.5, 0.8])
 def test_single_view_moves_view_return_by_confidence_fraction(prior, saa_result, c):
     """With one view of confidence c, its return moves by the fraction c, from what the SAA assumes towards what the view says."""
-    baskets = bl.view_baskets(saa_result["A"])
+    baskets = bl.view_baskets(saa_result)
     view = bl.make_view("Emerging Markets Equity", "US Large Cap Equity", 0.02, c, baskets)
     P, Q, mu_bar = posterior_of_one_view(prior, saa_result, view)
     p_mu_tilde = P @ prior["implied_mu"]
@@ -92,76 +94,95 @@ def test_single_view_moves_view_return_by_confidence_fraction(prior, saa_result,
 
 def test_full_confidence_view_is_imposed(prior, saa_result):
     """With a confidence of 100%, the return of the view is the one entered (the confidence is capped at 99.9% so that the matrix can be inverted)."""
-    baskets = bl.view_baskets(saa_result["A"])
-    view = bl.make_view("Gold", None, 0.05, 1.0, baskets)
+    baskets = bl.view_baskets(saa_result)
+    view = bl.make_view("Gold", "Commodities", 0.02, 1.0, baskets)
     P, Q, mu_bar = posterior_of_one_view(prior, saa_result, view)
     assert np.allclose(P @ mu_bar, Q, atol = 1e-3)
 
 
 def test_tau_cancels_out(prior, saa_result):
     """The new returns do not depend on tau."""
-    baskets = bl.view_baskets(saa_result["A"])
-    views = [bl.make_view("Europe Equity", "Japan Equity", 0.02, 0.6, baskets), bl.make_view("Gold", None, 0.04, 0.3, baskets)]
+    baskets = bl.view_baskets(saa_result)
+    views = [bl.make_view("Europe Equity", "Japan Equity", 0.02, 0.6, baskets), bl.make_view("Gold", "Commodities", 0.01, 0.3, baskets)]
     P, Q, confidence = bl.build_views(views, prior["lines"], prior["implied_mu"])
     mu_bar = [bl.posterior_returns(prior["implied_mu"], prior["cov_matrix"], P, Q, bl.omega_from_confidence(P, prior["cov_matrix"], confidence, tau), tau)
               for tau in (0.05, 2)]
     assert np.allclose(mu_bar[0], mu_bar[1])
 
 
-def test_relative_view_is_a_strength_over_what_the_saa_assumes(prior, saa_result):
-    """A relative view is the gap assumed by the SAA plus the strength; an absolute view is the return entered."""
-    baskets = bl.view_baskets(saa_result["A"])
-    relative = bl.make_view("Equity", "Gov. Bonds", 0.02, 0.5, baskets)
-    absolute = bl.make_view("Gold", None, 0.05, 0.5, baskets)
-    P, Q, confidence = bl.build_views([relative, absolute], prior["lines"], prior["implied_mu"])
-    assert np.isclose(Q[0], P[0] @ prior["implied_mu"] + 0.02)
-    assert np.isclose(Q[1], 0.05)
+def test_a_view_is_a_strength_over_what_the_saa_assumes(prior, saa_result):
+    """A view says the gap assumed by the SAA plus the strength, and its weights add up to 0 (what is bought is sold)."""
+    baskets = bl.view_baskets(saa_result)
+    views = [bl.make_view("Equity", "Gov. Bonds", 0.02, 0.5, baskets), bl.make_view("Gold", "Commodities", 0.01, 0.5, baskets)]
+    P, Q, confidence = bl.build_views(views, prior["lines"], prior["implied_mu"])
+    assert np.allclose(Q, P @ prior["implied_mu"] + [0.02, 0.01])
+    assert np.allclose(P.sum(axis = 1), 0)
 
 
 def test_assumed_return_is_the_prior_used_for_the_views(prior, saa_result):
     """The return shown as "assumed" is the one that build_views uses to build the view."""
-    baskets = bl.view_baskets(saa_result["A"])
+    baskets = bl.view_baskets(saa_result)
     implied_mu = pd.Series(prior["implied_mu"], index = prior["lines"])
-    assert np.isclose(bl.assumed_return("Gold", None, implied_mu, baskets), implied_mu["Gold"])
     for a, b in [("Equity", "Gov. Bonds"), ("Emerging Markets Equity", "US Large Cap Equity")]:
         view = bl.make_view(a, b, 0.02, 0.5, baskets)
         P, Q, confidence = bl.build_views([view], prior["lines"], prior["implied_mu"])
         assert np.isclose(bl.assumed_return(a, b, implied_mu, baskets), P[0] @ prior["implied_mu"])
 
 
-def test_a_new_view_starts_above_what_the_saa_assumes(prior, saa_result):
-    baskets = bl.view_baskets(saa_result["A"])
-    implied_mu = pd.Series(prior["implied_mu"], index = prior["lines"])
-    assert bl.start_size("Emerging Markets Equity", "US Large Cap Equity", implied_mu, baskets) == bl.STRENGTHS["Moderately"]
-    start = bl.start_size("Gold", None, implied_mu, baskets)
-    assert abs(start - (implied_mu["Gold"] + bl.START_ABOVE)) <= 0.0025 + 1e-12          # rounded to 0.5%
-    assert np.isclose(200 * start, round(200 * start))                                   # a multiple of 0.5%
+def test_a_view_compares_two_classes_two_markets_or_two_sectors(saa_result):
+    """A class against a class, a market against a market, a sector against a sector: a market against its own class,
+    a sector against US Large Cap, or a market alone, is refused."""
+    baskets = bl.view_baskets(saa_result)
+    assert bl.can_compare("Equity", "Gov. Bonds", baskets) and bl.can_compare("Gold", "Commodities", baskets)
+    assert bl.can_compare("US Information Technology Sector", "US Health Care Sector", baskets)
+    assert not bl.can_compare("US Large Cap Equity", "Equity", baskets)
+    assert not bl.can_compare("US Information Technology Sector", "US Large Cap Equity", baskets)
+    assert not bl.can_compare("US Information Technology Sector", "Gold", baskets)
+    assert not bl.can_compare("Gold", "Gold", baskets)
+    with pytest.raises(ValueError):
+        bl.make_view("US Large Cap Equity", "Equity", 0.02, 0.5, baskets)
+    specs = [{"a": "Gold", "b": None, "size": 0.05, "confidence": 0.5},                 # an old absolute view
+             {"a": "US Large Cap Equity", "b": "Equity", "size": 0.02, "confidence": 0.5},
+             {"a": "Gold", "b": "Commodities", "size": 0.02, "confidence": 0.5}]
+    assert [view.label for view in bl.views_from_specs(specs, baskets)] == ["Gold beats Commodities by 2.0% more than assumed"]
 
 
 def test_class_baskets_sum_to_one(saa_result):
     """A class is a basket of lines: its weights sum to 1, so a relative view between two classes sums to 0."""
-    baskets = bl.view_baskets(saa_result["A"])
+    baskets = bl.view_baskets(saa_result)
     assert np.allclose(baskets.sum(), 1)
     view = bl.make_view("Equity", "Credit", 0.01, 0.5, baskets)
     assert np.isclose(sum(weight for name, weight in view.weights), 0)
 
 
 def test_momentum_view_is_top_third_against_bottom_third(saa_result):
+    """The third of the markets shown with the best momentum beats the third with the worst; US Large Cap counts as one market."""
     R = saa_result["returns"]
-    view = bl.momentum_view(R)
+    top, bottom = bl.momentum_groups(R)
     n = len(R.columns) // 3
-    assert view.relative and np.isclose(sum(weight for name, weight in view.weights), 0)
-    assert sum(weight > 0 for name, weight in view.weights) == n and sum(weight < 0 for name, weight in view.weights) == n
+    assert len(top) == len(bottom) == n
     momentum = bl.momentum_12_1(R)
-    top = [name for name, weight in view.weights if weight > 0]
-    bottom = [name for name, weight in view.weights if weight < 0]
-    assert momentum[top].min() >= momentum[bottom].max()          # every line of the top group did better than every line of the bottom group
+    assert momentum[top].min() >= momentum[bottom].max()          # every market of the top group did better than every one of the bottom group
+    baskets = bl.view_baskets(saa_result)
+    view = bl.momentum_view(R, baskets)
+    expected = (baskets[top].mean(axis = 1) - baskets[bottom].mean(axis = 1))
+    assert np.allclose(pd.Series(dict(view.weights)).reindex(baskets.index, fill_value = 0), expected)
+    assert np.isclose(sum(weight for name, weight in view.weights), 0)
+
+
+def test_baskets_live_on_the_lines_held(saa_result):
+    """Every choice is a basket of the lines held that adds up to 1; US Large Cap is the S&P 500 basket of the sectors."""
+    baskets = bl.view_baskets(saa_result)
+    assert list(baskets.index) == list(saa_result["S_held"].columns)
+    assert np.allclose(baskets.sum(), 1)
+    us = baskets["US Large Cap Equity"]
+    assert np.allclose(us[bl.SECTORS], saa_result["us_weights"][bl.SECTORS] / saa_result["us_weights"][bl.SECTORS].sum())
 
 
 def test_views_from_specs_drops_the_views_that_do_not_apply_to_the_client():
     """A view on the Swiss bonds does not apply to a USD client, who does not hold them."""
     usd = saa.build_saa("USD")
-    baskets = bl.view_baskets(usd["A"])
+    baskets = bl.view_baskets(usd)
     specs = [{"id": 1, "a": "Swiss Gov Bonds 7-10Y", "b": None, "size": 0.03, "confidence": 0.5},
              {"id": 2, "a": "Gold", "b": "Commodities", "size": 0.02, "confidence": 0.5}]
     views = bl.views_from_specs(specs, baskets)
@@ -169,7 +190,7 @@ def test_views_from_specs_drops_the_views_that_do_not_apply_to_the_client():
 
 
 def test_views_from_specs_adds_the_momentum_view_on_request(saa_result):
-    baskets = bl.view_baskets(saa_result["A"])
+    baskets = bl.view_baskets(saa_result)
     assert bl.views_from_specs([], baskets) == []
     views = bl.views_from_specs([], baskets, 0.4, saa_result["returns"])
     assert len(views) == 1 and views[0].label.startswith("Momentum") and views[0].confidence == 0.4

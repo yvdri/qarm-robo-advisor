@@ -13,7 +13,7 @@ from src import black_litterman as bl
 MAX_VIEWS = 5
 STRENGTH_LABELS = {f"{name} (+{size:.0%})": size for name, size in bl.STRENGTHS.items()}
 QUICK_VIEWS = [("Emerging Markets Equity", "US Large Cap Equity"), ("Europe Equity", "US Large Cap Equity"),
-               ("Equity", "Gov. Bonds"), ("Gov. Bonds", "Equity"), ("Gold", None)]   # (a, b): a beats b; b = None: a goes up
+               ("Equity", "Gov. Bonds"), ("Gov. Bonds", "Equity"), ("Credit", "Gov. Bonds")]   # (a, b): a beats b
 
 
 ui.page_label("2 · Your views")
@@ -27,23 +27,28 @@ if "profile" not in st.session_state:   # questionnaire not filled yet
 profile = st.session_state["profile"]
 currency = st.session_state["currency"]
 res = ui.get_saa(currency)
-baskets = bl.view_baskets(res["A"])                                   # what a view can talk about: the classes and each line
-classes, lines = list(res["A"].columns), list(res["A"].index)
+baskets = bl.view_baskets(res)                                        # what a view can talk about: the classes, the markets, the sectors
+classes, lines, sectors = list(res["A"].columns), list(res["A"].index), list(bl.SECTORS)
 te_max = bl.TE_MAX[profile]
-prior = ui.get_taa(currency, profile, ())["returns"]["Prior"]        # returns that the SAA assumes, for each line
+prior = ui.get_taa(currency, profile, ())["returns_held"]["Prior"]   # returns that the SAA assumes, for each line held (sectors apart)
+
+
+def same_level(name):
+    """What a view on name can be compared with: another class, another market, or another sector."""
+    return [other for other in classes + lines + sectors if other != name and bl.level(other) == bl.level(name)]
 
 
 def name_label(name):
-    return f"{name} (asset class)" if name in classes else name
+    return f"{name} (asset class)" if name in classes else f"{name} (S&P 500)" if name in sectors else name
 
 
 def add_view(a, b, size):
-    """Adds a view (callback of the buttons): at most MAX_VIEWS, two different markets, each view once."""
+    """Adds a view (callback of the buttons): at most MAX_VIEWS, two different markets of the same level, each view once."""
     specs = st.session_state["view_specs"]
     if len(specs) >= MAX_VIEWS:
         st.session_state["views_message"] = f"{MAX_VIEWS} views at most: remove one first."
-    elif a == b:
-        st.session_state["views_message"] = "Pick two different markets."
+    elif not bl.can_compare(a, b, baskets):
+        st.session_state["views_message"] = "Pick two different asset classes, two different markets, or two different sectors."
     elif any(spec["a"] == a and spec["b"] == b for spec in specs):
         st.session_state["views_message"] = "You already added this view."
     else:
@@ -54,11 +59,7 @@ def add_view(a, b, size):
 
 def add_custom_view():
     """Callback of the button "Add this view": reads the widgets of the builder."""
-    a = st.session_state["new_a"]
-    if st.session_state["new_kind"] == "returns":
-        add_view(a, None, st.session_state[f"new_return_{a}"] / 100)
-    else:
-        add_view(a, st.session_state["new_b"], STRENGTH_LABELS[st.session_state["new_strength"]])
+    add_view(st.session_state["new_a"], st.session_state["new_b"], STRENGTH_LABELS[st.session_state["new_strength"]])
 
 
 def remove_view(view_id):
@@ -71,7 +72,7 @@ momentum_spec = st.session_state.setdefault("momentum_spec", {"on": False, "conf
 st.session_state.setdefault("views_message", "")
 
 # A view about a line that this client does not hold (e.g. Swiss bonds, after a change of currency) is removed
-valid = [spec for spec in specs if spec["a"] in baskets.columns and (spec["b"] is None or spec["b"] in baskets.columns)]
+valid = [spec for spec in specs if spec["b"] is not None and bl.can_compare(spec["a"], spec["b"], baskets)]
 if len(valid) < len(specs):
     st.info(f"{len(specs) - len(valid)} view(s) removed: they do not apply to a {currency} client.")
     st.session_state["view_specs"] = specs = valid
@@ -85,9 +86,9 @@ with st.container(border=True):
     momentum_on = st.toggle("Add the momentum view suggested by the app", value=momentum_spec["on"], key="momentum_on")
     st.caption("The markets that rose the most over the last 12 months (without the last one) keep beating the ones that rose the least.")
     if momentum_on:
-        weights = bl.momentum_view(res["returns"]).weights
-        st.write("Top third: " + ", ".join(name for name, weight in weights if weight > 0))
-        st.write("Bottom third: " + ", ".join(name for name, weight in weights if weight < 0))
+        top, bottom = bl.momentum_groups(res["returns"])
+        st.write("Top third: " + ", ".join(top))
+        st.write("Bottom third: " + ", ".join(bottom))
         momentum_spec["confidence"] = st.slider("Confidence of the momentum view", 0, 100, round(100 * momentum_spec["confidence"]),
                                                 5, format="%d%%", key="momentum_confidence") / 100
     momentum_spec["on"] = momentum_on
@@ -96,25 +97,23 @@ with st.container(border=True):
 st.markdown("**Quick views, one click**")
 with st.container(horizontal=True):
     for i, (a, b) in enumerate(QUICK_VIEWS):
-        st.button(f"{a} beats {b}" if b else f"{a} goes up", key=f"quick_{i}", on_click=add_view, args=(a, b, bl.start_size(a, b, prior, baskets)))
+        st.button(f"{a} beats {b}", key=f"quick_{i}", on_click=add_view, args=(a, b, bl.STRENGTHS["Moderately"]))
 
 # ---- Build your own view --------------------------------------------------------------------------
 with st.container(border=True):
     st.markdown("**Or build your own view**")
-    options = classes + lines
+    options = classes + lines + sectors
     with st.container(horizontal=True, vertical_alignment="bottom"):
         a = st.selectbox("Market", options, index=options.index("Emerging Markets Equity"), format_func=name_label, key="new_a")
-        kind = st.segmented_control("Your view", ["beats", "returns"], default="beats", required=True, key="new_kind")
-        if kind == "beats":
-            b = st.selectbox("Other market", options, index=options.index("US Large Cap Equity"), format_func=name_label, key="new_b")
-        else:
-            st.number_input("Expected return, % per year", -20.0, 40.0, round(100 * bl.start_size(a, None, prior, baskets), 1), 0.5, key=f"new_return_{a}")   # starts above what is assumed for this market
-    if kind == "beats":
-        st.caption(f"Your portfolio assumes {a} to beat {b} by {bl.assumed_return(a, b, prior, baskets):+.1%} per year. "
-                   "The strength is how much more than that you expect.")
-        st.segmented_control("Strength", list(STRENGTH_LABELS), default=list(STRENGTH_LABELS)[1], required=True, key="new_strength")
-    else:
-        st.caption(f"Your portfolio assumes {bl.assumed_return(a, None, prior, baskets):.1%} per year for {a}.")
+        st.markdown("**beats**")
+        others = same_level(a)                                        # a class against a class, a market against a market, a sector against a sector
+        if st.session_state.get("new_b") not in others:               # a changed from a class to a market (or back): pick again
+            st.session_state.pop("new_b", None)
+        b = st.selectbox("Other market", others, index=others.index("US Large Cap Equity") if "US Large Cap Equity" in others else 0,
+                         format_func=name_label, key="new_b")
+    st.caption(f"Your portfolio assumes {a} to beat {b} by {bl.assumed_return(a, b, prior, baskets):+.1%} per year. "
+               "The strength is how much more than that you expect. The portfolio buys the first and sells the second, nothing else moves.")
+    st.segmented_control("Strength", list(STRENGTH_LABELS), default=list(STRENGTH_LABELS)[1], required=True, key="new_strength")
     st.button("Add this view", icon=":material/add:", on_click=add_custom_view)
     if st.session_state["views_message"]:
         st.warning(st.session_state["views_message"])
@@ -125,24 +124,15 @@ if not specs:
     st.caption("No view of your own yet.")
 for spec in specs:
     view_id = spec["id"]
-    relative = spec["b"] is not None
     with st.container(border=True):
         with st.container(horizontal=True, vertical_alignment="center"):
-            st.markdown(f"**{spec['a']} beats {spec['b']}**" if relative else f"**{spec['a']} returns**")
+            st.markdown(f"**{spec['a']} beats {spec['b']}**")
             st.button("Remove", icon=":material/close:", key=f"remove_{view_id}", on_click=remove_view, args=(view_id,))
         left, right = st.columns(2)
-        assumed = bl.assumed_return(spec["a"], spec["b"], prior, baskets)      # what the SAA assumes for this market, or for this gap
-        if relative:
-            size = left.slider("Strength, % per year more than assumed", 0.0, 8.0, min(round(100 * spec["size"], 1), 8.0), 0.5,
-                               format="%.1f%%", key=f"size_{view_id}")
-            left.caption(f"Assumed by your portfolio: {assumed:+.1%} per year. Your view: {assumed + size / 100:+.1%}.")
-        else:
-            size = left.slider("Expected return, % per year", -10.0, 30.0, min(max(round(100 * spec["size"], 1), -10.0), 30.0), 0.5,
-                               format="%.1f%%", key=f"size_{view_id}")
-            gap = size / 100 - assumed                                    # your view against what the portfolio assumes
-            direction = "in line with what your portfolio assumes." if abs(gap) < 0.0005 else (
-                f"{abs(gap) * 100:.1f} points {'above' if gap > 0 else 'below'} that: the view pushes its weight {'up' if gap > 0 else 'down'}.")
-            left.caption(f"Assumed by your portfolio: {assumed:.1%} per year. Your view: {size / 100:.1%}, {direction}")
+        assumed = bl.assumed_return(spec["a"], spec["b"], prior, baskets)      # the gap that the SAA assumes
+        size = left.slider("Strength, % per year more than assumed", 0.0, 8.0, min(round(100 * spec["size"], 1), 8.0), 0.5,
+                           format="%.1f%%", key=f"size_{view_id}")
+        left.caption(f"Assumed by your portfolio: {assumed:+.1%} per year. Your view: {assumed + size / 100:+.1%}.")
         confidence = right.slider("Confidence", 0, 100, round(100 * spec["confidence"]), 5, format="%d%%", key=f"confidence_{view_id}")
         right.caption("0% ignores the view, 100% imposes it.")
         spec["size"], spec["confidence"] = size / 100, confidence / 100
@@ -179,6 +169,7 @@ else:
         fig.update_layout(showlegend=False, margin=dict(t=40, b=10, l=10, r=10))
         fig.update_yaxes(autorange="reversed", showticklabels=False)
         st.plotly_chart(fig, width="stretch", config=ui.PLOTLY_CONFIG, alt="Bars of the change of weight of each market caused by your views")
+    ui.sector_detail(taa)                                               # inside US Large Cap, when a view changes its split
 
     effect = taa["views"].rename(columns={"view": "View"})
     effect[["prior", "target", "confidence", "posterior"]] = 100 * effect[["prior", "target", "confidence", "posterior"]]
