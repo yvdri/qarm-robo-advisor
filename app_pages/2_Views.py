@@ -1,149 +1,249 @@
-"""Page 2 - market views. Interface only: read inputs, call ``src/``, display.
-
-The views are kept in st.session_state["view_specs"] (a list of {"id", "a", "b", "size", "confidence"}).
-The Portfolio page reads them too (ui.client_views) and shows what they do to the weights.
-"""
+"""Client views: conviction entry on one screen and portfolio impact on the next."""
 
 import streamlit as st
 
 import ui
 from src import black_litterman as bl
 
+
 MAX_VIEWS = 5
 STRENGTH_LABELS = {f"{name} (+{size:.0%})": size for name, size in bl.STRENGTHS.items()}
 
 
-ui.page_label("2 · Your views")
+def _choice_label(name):
+    if name == bl.PORTFOLIO:
+        return "Portfolio (your whole SAA)"
+    if name in bl.SECTORS:
+        return f"{name} (Sector (S&P 500))"
+    if name in ("Equity", "Gov. Bonds", "Credit", "Alternatives"):
+        return f"{name} (asset class)"
+    if name == bl.US_LINE:
+        return name
+    return name
 
-if "profile" not in st.session_state:   # questionnaire not filled yet
-    st.info("Start with the questionnaire: your views are added to your portfolio, which depends on your profile.")
-    if st.button("Go to the questionnaire →", type="primary"):
+
+def _raw_choice(label):
+    suffixes = (" (Sector (S&P 500))", " (asset class)", " (S&P 500)")
+    for suffix in suffixes:
+        if label.endswith(suffix):
+            return label[: -len(suffix)]
+    return bl.PORTFOLIO if label == "Portfolio (your whole SAA)" else label
+
+
+def _choice_options(names):
+    return [_choice_label(name) for name in names]
+
+
+def _effect_text(a, b):
+    if b == bl.PORTFOLIO:
+        return f"{a} ↑, everything else ↓ in proportion to your SAA"
+    return f"{a} ↑, {b} ↓, the rest does not move"
+
+
+def _set_screen(screen):
+    st.session_state["views_screen"] = screen
+
+
+def _remove_view(view_id):
+    st.session_state["view_specs"] = [spec for spec in st.session_state.get("view_specs", []) if spec["id"] != view_id]
+    if st.session_state.get("editing_view_id") == view_id:
+        st.session_state["editing_view_id"] = None
+
+
+def _edit_view(view_id):
+    st.session_state["editing_view_id"] = view_id
+
+
+def _close_editor():
+    st.session_state["editing_view_id"] = None
+
+
+def _progress(step):
+    first = ui.ACCENT
+    second = ui.ACCENT if step == 1 else ui.LINE
+    st.markdown(
+        f"""<div style='display:flex;align-items:center;gap:8px;margin:0 0 24px;'>
+        <span style='height:4px;flex:1;border-radius:99px;background:{first};'></span>
+        <span style='height:4px;flex:1;border-radius:99px;background:{second};'></span>
+        <span style='color:{ui.MUTED};font-size:.78rem;margin-left:8px;'>Step {step + 1} of 2</span>
+        </div>""",
+        unsafe_allow_html=True,
+    )
+
+
+def _add_view(a, b, size, confidence):
+    specs = st.session_state.setdefault("view_specs", [])
+    baskets = st.session_state["_view_baskets"]
+    if len(specs) >= MAX_VIEWS:
+        st.session_state["views_message"] = "You can add 5 views at most."
+        return
+    if not bl.can_compare(a, b, baskets):
+        st.session_state["views_message"] = "Choose two comparable markets."
+        return
+    if any(spec["a"] == a and spec["b"] == b for spec in specs):
+        st.session_state["views_message"] = "This view is already in your convictions."
+        return
+    counter = st.session_state.get("view_counter", 0) + 1
+    st.session_state["view_counter"] = counter
+    specs.append({"id": counter, "a": a, "b": b, "size": size, "confidence": confidence})
+    st.session_state["views_message"] = ""
+
+
+st.markdown(
+    f"""<style>
+    .views-meta {{ color:{ui.MUTED}; font-size:.84rem; margin:4px 0 20px; }}
+    .view-card {{ padding:14px 16px; border:1px solid {ui.LINE}; border-radius:16px;
+                  background:rgba({ui.ACCENT_RGB},.035); margin-bottom:10px; }}
+    .view-card-title {{ color:{ui.TEXT}; font-weight:600; font-size:.96rem; }}
+    .view-card-sub {{ color:{ui.MUTED}; font-size:.78rem; margin-top:3px; }}
+    .view-value-label {{ color:{ui.MUTED}; font-size:.68rem; text-transform:uppercase; letter-spacing:.08em; }}
+    .view-value {{ color:{ui.TEXT}; font-size:1.02rem; font-weight:600; }}
+    [data-testid="stMetric"] {{ min-height:126px; }}
+    </style>""",
+    unsafe_allow_html=True,
+)
+
+ui.page_label("AXIOM · Your convictions")
+
+if "profile" not in st.session_state or "currency" not in st.session_state:
+    st.title("Make your convictions count.")
+    st.info("Complete your profile first to create views.")
+    if st.button("Go to questionnaire →", type="primary"):
         st.switch_page("app_pages/1_Profile.py")
     st.stop()
 
 profile = st.session_state["profile"]
 currency = st.session_state["currency"]
+screen = st.session_state.setdefault("views_screen", 0)
+st.session_state.setdefault("editing_view_id", None)
+st.session_state.setdefault("view_specs", [])
+
 res = ui.get_saa(currency)
-baskets = bl.view_baskets(res, profile)                               # what a view can talk about: the classes, the markets, the sectors, the portfolio
-classes, lines, sectors = list(res["A"].columns), list(res["A"].index), list(bl.SECTORS)
+baskets = bl.view_baskets(res, profile)
+st.session_state["_view_baskets"] = baskets
+classes = list(res["A"].columns)
+lines = list(res["A"].index)
 te_max = bl.TE_MAX[profile]
-prior = ui.get_taa(currency, profile, ())["returns_held"]["Prior"]   # returns that the SAA assumes, for each line held (sectors apart)
 
+# A currency change can make a previously stored market unavailable. Keep the remaining views valid.
+st.session_state["view_specs"] = [
+    spec for spec in st.session_state["view_specs"]
+    if spec["a"] in baskets.columns and (spec["b"] is None or spec["b"] in baskets.columns)
+]
+specs = st.session_state["view_specs"]
 
-def comparable(name):
-    """What a view on name can be compared with: another class, another market, another sector, or the rest of the portfolio."""
-    return [other for other in classes + lines + sectors + [bl.PORTFOLIO] if bl.can_compare(name, other, baskets)]
+st.title("Make your convictions count." if screen == 0 else "See the impact of your convictions.")
+st.markdown(
+    "Personalise your portfolio with your market expectations." if screen == 0
+    else "Review how your convictions change the portfolio built around your profile."
+)
+st.markdown(
+    f"<div class='views-meta'><b>{profile}</b> profile &nbsp;·&nbsp; {currency} reference currency &nbsp;·&nbsp; "
+    f"{te_max:.0%} tracking-error limit" + (f" &nbsp;·&nbsp; {len(specs)} active view{'s' if len(specs) != 1 else ''}" if screen else "") + "</div>",
+    unsafe_allow_html=True,
+)
+_progress(screen)
 
+if screen == 0:
+    left, right = st.columns([0.9, 1.1], gap="large")
+    with left:
+        st.subheader("Create a view")
+        all_choices = classes + lines + list(bl.SECTORS) + [bl.PORTFOLIO]
+        # Preserve order while avoiding duplicate labels in the selector.
+        all_choices = list(dict.fromkeys(name for name in all_choices if name in baskets.columns))
+        a_options = [_choice_label(name) if name == bl.PORTFOLIO else name for name in all_choices]
+        a_value = st.selectbox("I expect", a_options, key="new_a")
+        a = _raw_choice(a_value)
+        b_choices = [name for name in all_choices if name != a and bl.can_compare(a, name, baskets)]
+        b_label = st.selectbox("to outperform", _choice_options(b_choices), key="new_b")
+        b = _raw_choice(b_label)
+        prior = ui.get_taa(currency, profile, ())['returns_held']['Prior']
+        assumed = bl.assumed_return(a, b, prior, baskets)
+        st.markdown(f"**Initial annual return gap**  \n<span style='font-size:1.35rem;color:{ui.TEXT};'>{assumed:+.2%}</span>", unsafe_allow_html=True)
+        st.caption("Strength is the additional annual return you expect on top of this initial gap.")
+        strength_label = st.radio("How strong is your conviction?", list(STRENGTH_LABELS), key="new_strength", horizontal=True)
+        strength = STRENGTH_LABELS[strength_label]
+        target = assumed + strength
+        st.markdown(f"**Expected relative return after your view**  \n<span style='font-size:1.15rem;color:{ui.TEXT};'>{target:+.2%} per year</span>", unsafe_allow_html=True)
+        confidence_pct = st.slider("Confidence", 0, 100, 50, 5, key="new_confidence")
+        if st.button("Add this view", key="add_view", icon=":material/add:", type="primary", use_container_width=True):
+            _add_view(a, b, strength, confidence_pct / 100)
+            st.rerun()
+        if st.session_state.get("views_message"):
+            st.warning(st.session_state["views_message"])
 
-def name_label(name):
-    if name == bl.PORTFOLIO:
-        return "Portfolio (your whole SAA)"
-    return f"{name} (asset class)" if name in classes else f"{name} (S&P 500)" if name in sectors else name
+    with right:
+        st.subheader(f"Your views · {len(specs)} / {MAX_VIEWS}")
+        if not specs:
+            st.markdown(
+                f"<div class='view-card'><div class='view-card-title'>No convictions yet</div>"
+                f"<div class='view-card-sub'>Add a market expectation, or review your strategic portfolio without one.</div></div>",
+                unsafe_allow_html=True,
+            )
+        summary_slots = []
+        for spec in specs:
+            a, b = spec["a"], spec["b"]
+            card = st.container(border=True)
+            with card:
+                top_left, close = st.columns([0.88, 0.12])
+                with top_left:
+                    st.markdown(f"<div class='view-card-title'>{_choice_label(a)}  ↑  {_choice_label(b)}  ↓</div>", unsafe_allow_html=True)
+                    st.markdown(f"<div class='view-card-sub'>+{spec['size']:.1%} strength · {spec['confidence']:.0%} confidence</div>", unsafe_allow_html=True)
+                with close:
+                    if st.button("", key=f"remove_{spec['id']}", icon=":material/close:", help="Remove this view"):
+                        _remove_view(spec["id"])
+                        st.rerun()
+                if st.session_state.get("editing_view_id") == spec["id"]:
+                    with st.expander("Edit view & details", expanded=True):
+                        size_pct = st.slider("Strength", 0.0, 8.0, min(round(100 * spec["size"], 1), 8.0), 0.5, key=f"size_{spec['id']}")
+                        confidence_pct = st.slider("Confidence", 0, 100, round(100 * spec["confidence"]), 5, key=f"confidence_{spec['id']}")
+                        spec["size"] = size_pct / 100
+                        spec["confidence"] = confidence_pct / 100
+                        if st.button("Done editing", key=f"done_{spec['id']}"):
+                            _close_editor()
+                            st.rerun()
+                else:
+                    if st.button("Edit view & details", key=f"edit_{spec['id']}"):
+                        _edit_view(spec["id"])
+                        st.rerun()
+                slot = st.container()
+                summary_slots.append((spec, slot))
 
+        views = ui.client_views(res)
+        taa = ui.get_taa(currency, profile, tuple(views))
+        prior = taa["returns_held"]["Prior"]
+        posterior = taa["returns_held"]["Posterior"]
+        for spec, slot in summary_slots:
+            view_a, view_b = spec["a"], spec["b"]
+            summary = bl.view_summary(view_a, view_b, spec["size"], prior, posterior, baskets)
+            with slot:
+                values = st.columns(3)
+                for column, label, value in zip(values, ("Baseline", "Your view", "BL estimate"),
+                                                 (summary["assumed"], summary["target"], summary["posterior"])):
+                    column.markdown(f"<div class='view-value-label'>{label}</div><div class='view-value'>{value:+.2%}</div>", unsafe_allow_html=True)
+                with st.expander("Technical details", expanded=False):
+                    st.caption(f"**Our SAA assumes:** {_choice_label(view_a)} {summary['return_a']:.1%} · {_choice_label(view_b)} {summary['return_b']:.1%} → gap of {summary['assumed']:+.1%} per year")
+                    st.caption(f"**Your view:** {spec['size']:.1%} more → target gap of {summary['target']:+.1%} per year")
+                    st.caption(f"**After Black-Litterman:** gap of {summary['posterior']:+.1%} per year, with all your views and their confidence")
+                    st.caption(f"**Effect:** {_effect_text(view_a, view_b)}")
 
-def effect_text(a, b):
-    """What the portfolio does if the view is followed."""
-    if b == bl.PORTFOLIO:
-        return f"{a} ↑, everything else ↓ in proportion to your SAA"
-    if a == bl.PORTFOLIO:
-        return f"{b} ↓, everything else ↑ in proportion to your SAA"
-    return f"{a} ↑, {b} ↓, the rest does not move"
+    st.button("Review portfolio impact →", key="review_impact", type="primary", use_container_width=True,
+              on_click=_set_screen, args=(1,))
 
-
-def add_view(a, b, size):
-    """Adds a view (callback of the button): at most MAX_VIEWS, two different markets of the same level, each view once."""
-    specs = st.session_state["view_specs"]
-    if len(specs) >= MAX_VIEWS:
-        st.session_state["views_message"] = f"{MAX_VIEWS} views at most: remove one first."
-    elif not bl.can_compare(a, b, baskets):
-        st.session_state["views_message"] = "Pick two different asset classes, two different markets, two different sectors, or one choice and the portfolio."
-    elif any(spec["a"] == a and spec["b"] == b for spec in specs):
-        st.session_state["views_message"] = "You already added this view."
-    else:
-        st.session_state["view_counter"] = st.session_state.get("view_counter", 0) + 1
-        specs.append({"id": st.session_state["view_counter"], "a": a, "b": b, "size": size, "confidence": 0.5})
-        st.session_state["views_message"] = ""
-
-
-def add_custom_view():
-    """Callback of the button "Add this view": reads the widgets of the builder."""
-    add_view(st.session_state["new_a"], st.session_state["new_b"], STRENGTH_LABELS[st.session_state["new_strength"]])
-
-
-def remove_view(view_id):
-    st.session_state["view_specs"] = [spec for spec in st.session_state["view_specs"] if spec["id"] != view_id]
-    st.session_state["views_message"] = ""
-
-
-specs = st.session_state.setdefault("view_specs", [])
-st.session_state.setdefault("views_message", "")
-
-# A view about a line that this client does not hold (e.g. Swiss bonds, after a change of currency) is removed
-valid = [spec for spec in specs if spec["b"] is not None and bl.can_compare(spec["a"], spec["b"], baskets)]
-if len(valid) < len(specs):
-    st.info(f"{len(specs) - len(valid)} view(s) removed: they do not apply to a {currency} client.")
-    st.session_state["view_specs"] = specs = valid
-
-st.subheader("What do you think the markets will do?")
-st.caption(f"Add up to {MAX_VIEWS} views: a market, an asset class or a sector that you expect to beat another one, with your own confidence. "
-           f"Whatever you choose, your portfolio never moves further than {te_max:.0%} (tracking error) away from your {profile} strategic allocation.")
-
-# ---- Add a view -----------------------------------------------------------------------------------
-with st.container(border=True):
-    options = classes + lines + sectors + [bl.PORTFOLIO]
-    with st.container(horizontal=True, vertical_alignment="bottom"):
-        a = st.selectbox("Market", options, index=options.index("Emerging Markets Equity"), format_func=name_label, key="new_a")
-        st.markdown("**beats**")
-        others = comparable(a)                                        # a class against a class, a market against a market, a sector against a sector, or the portfolio
-        if st.session_state.get("new_b") not in others:               # a changed from a class to a market (or back): pick again
-            st.session_state.pop("new_b", None)
-        b = st.selectbox("Other market", others, index=others.index("US Large Cap Equity") if "US Large Cap Equity" in others else 0,
-                         format_func=name_label, key="new_b")
-    st.caption(f"Your portfolio assumes {a} to beat {b} by {bl.assumed_return(a, b, prior, baskets):+.1%} per year. "
-               "The strength is how much more than that you expect.")
-    st.segmented_control("Strength", list(STRENGTH_LABELS), default=list(STRENGTH_LABELS)[1], required=True, key="new_strength")
-    st.button("Add this view", icon=":material/add:", on_click=add_custom_view)
-    if st.session_state["views_message"]:
-        st.warning(st.session_state["views_message"])
-
-# ---- Your views: strength and confidence of each one ---------------------------------------------
-st.markdown(f"**Your views** ({len(specs)} of {MAX_VIEWS})")
-if not specs:
-    st.caption("No view yet.")
-slots = []                                                            # one slot under each view, filled when the new returns are known (below)
-for spec in specs:
-    view_id = spec["id"]
-    with st.container(border=True):
-        with st.container(horizontal=True, vertical_alignment="center"):
-            st.markdown(f"**{spec['a']} beats {spec['b']}**")
-            st.button("Remove", icon=":material/close:", key=f"remove_{view_id}", on_click=remove_view, args=(view_id,))
-        left, right = st.columns(2)
-        size = left.slider("Strength, % per year more than assumed", 0.0, 8.0, min(round(100 * spec["size"], 1), 8.0), 0.5,
-                           format="%.1f%%", key=f"size_{view_id}")
-        confidence = right.slider("Confidence", 0, 100, round(100 * spec["confidence"]), 5, format="%d%%", key=f"confidence_{view_id}")
-        right.caption("0% ignores the view, 100% imposes it.")
-        spec["size"], spec["confidence"] = size / 100, confidence / 100
-        slots.append((spec, st.container()))
-
-# ---- What the views change ------------------------------------------------------------------------
-views = ui.client_views(res)                                          # the views of the client, with the values of the sliders above
-taa = ui.get_taa(currency, profile, tuple(views))
-
-for spec, slot in slots:                                              # under each view: what the SAA assumes, what you say, what Black-Litterman gives, what the portfolio does
-    n = bl.view_summary(spec["a"], spec["b"], spec["size"], taa["returns_held"]["Prior"], taa["returns_held"]["Posterior"], baskets)
-    with slot:
-        st.caption(f"**Our SAA assumes:** {spec['a']} {n['return_a']:.1%} · {spec['b']} {n['return_b']:.1%} → gap of {n['assumed']:+.1%} per year")
-        st.caption(f"**Your view:** {spec['size']:.1%} more → target gap of {n['target']:+.1%} per year")
-        st.caption(f"**After Black-Litterman:** gap of {n['posterior']:+.1%} per year, with all your views and their confidence")
-        st.caption(f"**Effect:** {effect_text(spec['a'], spec['b'])}")
-
-st.divider()
-st.subheader("What your views change")
-if not any(view.confidence > 0 for view in views):
-    st.info("No view yet: your portfolio stays exactly your strategic allocation.")
 else:
-    ui.views_effect(taa, profile)                                     # expected return, tracking error, information ratio, volatility, alert 3
-
-st.write("")
-if st.button("See my portfolio →", type="primary"):
-    st.switch_page("app_pages/3_Portfolio.py")
+    views = ui.client_views(res)
+    taa = ui.get_taa(currency, profile, tuple(views))
+    st.subheader("Portfolio impact")
+    if not any(view.confidence > 0 for view in views):
+        st.info("No view yet: your portfolio stays exactly your strategic allocation.")
+    else:
+        ui.views_effect(taa, profile)
+        usage = taa["te"] / te_max if te_max else 0.0
+        st.markdown(f"**Tracking-error budget** · {taa['te']:.2%} of {te_max:.0%}")
+        st.progress(min(max(usage, 0.0), 1.0))
+    back, forward = st.columns([1, 1])
+    with back:
+        st.button("← Edit my views", key="edit_views", on_click=_set_screen, args=(0,))
+    with forward:
+        if st.button("See my portfolio →", key="see_portfolio", type="primary", use_container_width=True):
+            st.switch_page("app_pages/3_Portfolio.py")

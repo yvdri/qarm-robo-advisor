@@ -121,6 +121,30 @@ def test_history_of_us_line_follows_sp500():
     assert gap.std() * np.sqrt(12) < 0.001   # tracking error below 0.1% a year
 
 
+def test_crisis_stats_flag_preserves_default_results_and_weights():
+    data = saa.load_returns()
+    default = saa.build_saa("USD", data=data)
+    explicit_default = saa.build_saa("USD", data=data, include_crisis_stats=True)
+    without_crisis_stats = saa.build_saa("USD", data=data, include_crisis_stats=False)
+
+    for key in default:
+        if isinstance(default[key], pd.DataFrame):
+            pd.testing.assert_frame_equal(default[key], explicit_default[key])
+        elif isinstance(default[key], pd.Series):
+            pd.testing.assert_series_equal(default[key], explicit_default[key])
+        else:
+            assert default[key] == explicit_default[key]
+
+    pd.testing.assert_frame_equal(default["weights"], without_crisis_stats["weights"])
+    pd.testing.assert_frame_equal(default["line_weights"], without_crisis_stats["line_weights"])
+    assert list(without_crisis_stats["stats"].columns) == [
+        "annualised return",
+        "realised vol",
+        "max drawdown",
+    ]
+    assert not {"2008", "March 2020", "2022"} & set(without_crisis_stats["stats"].columns)
+
+
 @pytest.mark.parametrize("cur", saa.CURRENCIES)
 def test_the_lines_held_add_up_to_the_lines_shown(cur):
     """The weights and the covariance of the lines held (sectors apart) give back the ones shown (one US line)."""

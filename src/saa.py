@@ -112,7 +112,7 @@ def history_returns(R, sector_weights):
     return by_line(R).assign(**{US_LINE: (R[SECTORS] * w).sum(axis=1)})
 
 
-def build_saa(cur, data=None, sector_weights=None):
+def build_saa(cur, data=None, sector_weights=None, include_crisis_stats=True):
     data = load_returns() if data is None else data
     sector_weights = load_sector_weights() if sector_weights is None else sector_weights
     us_weights = sector_weights.iloc[-1]   # today's S&P 500 sector weights
@@ -153,14 +153,18 @@ def build_saa(cur, data=None, sector_weights=None):
 
     # History of today's portfolio (not a backtest)
     history = pd.DataFrame({p: R @ line_w.loc[p, R.columns] + W.loc[p, "Cash"] * r_cash for p in PROFILES})
-    stats = pd.DataFrame({
+    stats_data = {
         "annualised return": 12 * history.mean(),
         "realised vol": history.std() * np.sqrt(12),
         "max drawdown": history.apply(risk.max_drawdown),
-        "2008": (1 + history.loc["2008"]).prod() - 1,
-        "March 2020": history.loc[pd.Period("2020-03", "M")],
-        "2022": (1 + history.loc["2022"]).prod() - 1,
-    })
+    }
+    if include_crisis_stats:
+        stats_data.update({
+            "2008": (1 + history.loc["2008"]).prod() - 1,
+            "March 2020": history.loc[pd.Period("2020-03", "M")],
+            "2022": (1 + history.loc["2022"]).prod() - 1,
+        })
+    stats = pd.DataFrame(stats_data)
 
     return {
         "weights": W, "line_weights": line_w, "target_vol": TARGET_VOL.copy(), "budgets": BUDGETS.copy(),

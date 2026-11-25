@@ -1,8 +1,7 @@
-"""Art direction "Signal" of the app, small style helpers and the cached calls to the engine, shared by the pages. Interface only.
+"""AXIOM visual identity, small style helpers and cached interface calls shared by the pages.
 
-Signal: a young neo-broker look. Pure black background, white text, ONE loud accent (acid lime) for
-what matters (buttons, main line, equity), big rounded cards, bold Space Grotesk titles and numbers,
-Inter for text. Colours are also in .streamlit/config.toml (theme): change both together.
+The visual layer is intentionally separate from the financial engine. Colours are also in
+``.streamlit/config.toml`` and should be changed there together.
 """
 
 import plotly.graph_objects as go
@@ -12,22 +11,22 @@ from src import black_litterman as bl
 from src import saa
 
 # ---- Colours: each one has a role -------------------------------------------------------------
-BG = "#000000"          # page background
-PANEL = "#111111"       # cards, widgets
-LINE = "#222222"        # borders, grid lines
-TEXT = "#FFFFFF"
-MUTED = "#9A9A9A"       # labels, captions
-ACCENT = "#C6F35E"      # acid lime: buttons, main series, what matters
-ACCENT_RGB = "198, 243, 94"
-ON_ACCENT = "#1C2600"   # text on the accent
-NEGATIVE = "#FF6B6B"    # losses
-KEPT = "#7A7A7A"        # weight that the views leave in place
-ADDED = ACCENT          # weight that the views add
+BG = "#0B0813"          # page background
+PANEL = "#181125"       # surfaces, widgets
+LINE = "#302440"        # borders, grid lines
+TEXT = "#F5F2FA"        # primary text
+MUTED = "#AAA0BD"       # secondary text
+ACCENT = "#8B5CF6"      # primary violet
+ACCENT_RGB = "139, 92, 246"
+ON_ACCENT = "#F5F2FA"   # text on primary buttons
+NEGATIVE = "#F08FA6"    # losses
+KEPT = "#6E6382"        # weight that the views leave in place
+ADDED = "#B59AFF"       # weight that the views add
 REMOVED = NEGATIVE      # weight that the views remove
 
 # One colour per asset class (data series): equity takes the accent, the others are clearly distinct
-CLASS_COLORS = {"Cash": "#3A3A3A", "Equity": "#C6F35E", "Gov. Bonds": "#5AC8FA",
-                "Credit": "#A78BFA", "Alternatives": "#FF8A4C"}
+CLASS_COLORS = {"Cash": "#5B526D", "Equity": "#8B5CF6", "Gov. Bonds": "#B59AFF",
+                "Credit": "#7D6AAE", "Alternatives": "#C6A8FF"}
 
 # ---- Type and shape ------------------------------------------------------------------------------
 HEAD_FONT = "Space Grotesk"   # titles and numbers
@@ -36,16 +35,23 @@ RADIUS = "22px"               # cards
 
 
 def apply_style():
-    """Global style: rounded cards for the key figures, numbers in Space Grotesk, pill buttons."""
+    """Global AXIOM style: violet surfaces, restrained borders and generous typography."""
     st.markdown(
         f"""
         <style>
+        .stApp {{ background: radial-gradient(circle at 82% 0%, rgba(139, 92, 246, 0.12), transparent 34%), {BG}; }}
+        [data-testid="stAppViewContainer"] {{ background: transparent; }}
+        [data-testid="stHeader"] {{ background: transparent; }}
+        [data-testid="stSidebar"] {{ background: {BG}; border-right: 1px solid {LINE}; }}
+        [data-testid="stMainBlockContainer"] {{ max-width: 1440px; padding-top: 2.5rem; }}
+        h1, h2, h3 {{ letter-spacing: -0.04em; }}
         [data-testid="stMetricValue"] {{ font-family: "{HEAD_FONT}", sans-serif; font-weight: 600; }}
         [data-testid="stMetricLabel"] p {{ font-family: "{HEAD_FONT}", sans-serif; font-size: 0.75rem;
             letter-spacing: 0.08em; text-transform: uppercase; color: {MUTED}; }}
-        [data-testid="stMetric"] {{ background: {PANEL}; border: 1px solid {LINE}; border-radius: {RADIUS};
+        [data-testid="stMetric"] {{ background: rgba(24, 17, 37, 0.82); border: 1px solid {LINE}; border-radius: {RADIUS};
             padding: 18px 22px; }}
         .stApp button[kind] {{ border-radius: 999px; }}
+        .stApp button[kind="primary"] {{ background: {ACCENT}; border-color: {ACCENT}; box-shadow: 0 10px 30px rgba(139, 92, 246, 0.24); }}
         .stApp button[kind="primary"], .stApp button[kind="primary"] p {{ color: {ON_ACCENT}; font-weight: 600; }}
         [data-testid="stDataFrame"] {{ border-radius: 16px; overflow: hidden; }}
         </style>

@@ -10,7 +10,7 @@ Notations : $n$ ETF risqués ; $x$ désigne les poids des actifs risqués, le ca
 
 - **Rendements** : $R_{i,t} = \frac{P_{i,t}}{P_{i,t-1}} - 1$ (mensuels).
 - **Conversion de devise** (série en USD, client en CHF) : $r^{CHF}_{i,t} = (1 + r^{USD}_{i,t})(1 + r^{USD/CHF}_t) - 1$, où $r^{USD/CHF}_t$ est la variation du prix d'**1 USD exprimé en CHF**. Vérifier le sens des séries de change Datastream : « SWISS FRANC TO US $ » est déjà en CHF pour 1 USD, mais « US $ TO EURO » est en USD pour 1 EUR et doit être inversée. Une inversion est l'erreur classique.
-- **Rendement attendu historique** : $\hat\mu_i = 12 \cdot \frac{1}{T}\sum_t R_{i,t}$. Sert uniquement au Sharpe du prior, au momentum et éventuellement à la probabilité de perte (décision ouverte).
+- **Rendement attendu historique** : $\hat\mu_i = 12 \cdot \frac{1}{T}\sum_t R_{i,t}$. Sert au Sharpe historique du prior et au momentum. Les mesures gaussiennes de risque utilisent le rendement postérieur de Black-Litterman, conformément à la décision validée n° 5.
 - **Covariance d'échantillon** : $S = \frac{12}{T-1}\sum_t (R_t - \bar R)(R_t - \bar R)^\top$.
 - **Shrinkage Ledoit-Wolf, cible constant correlation** (LN3) : $F_{ii} = \sigma_i^2$, $F_{ij} = \bar\rho\,\sigma_i\sigma_j$, puis $\hat\Sigma = \delta F + (1 - \delta)S$.
   - ⚠ Le LN3 renvoie à une « Appendix B » pour $\delta$ qui n'est pas dans les slides. On utilise la formule de Ledoit-Wolf (2004), $\hat\delta = \max\{0, \min\{\hat\kappa/T, 1\}\}$, par exemple via `pypfopt.risk_models.CovarianceShrinkage(...).ledoit_wolf(shrinkage_target="constant_correlation")`.
@@ -105,12 +105,14 @@ résolu avec `scipy.optimize.minimize` comme dans le lab (`QP`, `LinearConstrain
 ## 6. Analyses de risque (LN5, LN6) — `src/risk.py`
 
 - **Décomposition du risque** : $\mathcal{RC}^\%_i$ de $x^*$, budget visé contre obtenu.
-- **Diversification ratio** : $DR(x) = \frac{x^\top\sigma}{\sqrt{x^\top\Sigma x}}$, qui vaut 1 pour un seul actif et plus de 1 sinon.
-- **Concentration** : $\mathcal H^* = \frac{n\sum_i(\mathcal{RC}^\%_i)^2 - 1}{n - 1}$.
+- **Diversification ratio** : $DR(x) = \frac{x^\top\sigma}{\sqrt{x^\top\Sigma x}}$, supérieur ou égal à 1 pour un portefeuille long-only valide. Il vaut 1 lorsque les actifs sont parfaitement corrélés ou lorsqu'il n'y a qu'un seul actif.
+- **Concentration** : $\mathcal H^* = \frac{n\sum_i(\mathcal{RC}^\%_i)^2 - 1}{n - 1}$, avec des contributions relatives non négatives qui somment à 1. Si les contributions sont matériellement négatives, l'interprétation probabiliste de Herfindahl n'est pas disponible. Le cas d'un seul actif est aussi renvoyé comme non défini, car le dénominateur vaut zéro.
 - **VaR et ES gaussiennes sur l'horizon $T$ (LN6)**, avec $\mu_p$ et $\sigma_p$ annuels du portefeuille :
   - $\mathrm{VaR}_\alpha = -\mu_p T + \Phi^{-1}(\alpha)\,\sigma_p\sqrt T$ ;
   - $\mathrm{ES}_\alpha = -\mu_p T + \sigma_p\sqrt T\,\frac{\varphi(\Phi^{-1}(\alpha))}{1 - \alpha}$.
-- **Probabilité de perte** sur $T$ ans (hypothèse normale) : $\mathbb P(\text{perte}) = \Phi\left(-\frac{\mu_p\sqrt T}{\sigma_p}\right)$. Le choix de $\mu_p$ est la décision ouverte n° 5.
+- **Probabilité de perte** sur $T$ ans (hypothèse normale) : $\mathbb P(\text{perte}) = \Phi\left(-\frac{\mu_p\sqrt T}{\sigma_p}\right)$.
+- Pour la VaR, l'ES et la probabilité de perte, $\mu_p$ est le rendement attendu total fondé sur le posterior de Black-Litterman : $\mu_p = x^\top\bar\mu + w_{cash}\,r_f$. Il s'agit du même rendement attendu que celui affiché sur la page Portfolio, avec le cash inclus. Sans views actives, $\bar\mu$ est égal au prior implicite. $\mu_p$ et $\sigma_p$ sont annualisés dans la monnaie de référence du client.
+- Ces mesures sont des estimations prospectives conditionnelles aux hypothèses de normalité, de Black-Litterman et aux views du client. Elles ne constituent pas des performances historiques ni un backtest.
 - **Stress tests** : rendement cumulé des poids actuels, $\prod_t(1 + x^\top R_t) - 1$, sur trois épisodes : la crise financière (oct. 2007 – fév. 2009), le Covid (fév. – mars 2020) et 2022.
 
 ## 7. Backtest (LN2, LN3) — `src/backtest.py`

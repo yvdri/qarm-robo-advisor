@@ -73,9 +73,14 @@ Comparaisons du backtest : SAA seule, SAA + BL avec views momentum, et un benchm
 2. **Calibrage des budgets de risque.** Le risk budgeting met beaucoup de capital dans les actifs peu volatils. Avec 75 % du risque en actions, on obtient environ 40 % d'actions en capital, et comme le poids risqué est plafonné à 100 %, la vol cible d'un profil agressif risque d'être inatteignable. Ordres de grandeur (à recalculer sur le vrai $\Sigma$) : environ 58 / 83 / 94 % du risque en actions pour 30 / 50 / 70 % d'actions en capital.
 3. **Granularité de l'univers actions.** Ne pas mélanger un ETF « actions US », les secteurs US (Select Sector SPDR) et les small caps US (IWM) : ce sont trois découpages du même marché, ce qui rend $\Sigma$ quasi singulière. Choisir soit les régions, soit les secteurs US plus les autres régions.
 4. **Sharpe du prior** : Sharpe historique de la SAA (proposé), ou une valeur fixée comme dans l'Example 4 du LN4. *Dans le code, à confirmer : Sharpe historique.*
-5. **Méthode du rendement attendu** pour la probabilité de perte et la VaR : $\bar\mu$ (posterior), $\hat\mu$ historique, ou autre.
 6. Liste définitive de l'univers : quelles séries Datastream retenir, et quel ETF (SIX, Xetra) sert de véhicule d'implémentation pour chacune. *Partiellement répondue : les données Datastream sont récupérées.*
 7. Taux court du cash pour chaque monnaie. *Partiellement répondue : SARON, EURIBOR et T-bill US 3 mois sont récupérés, reste à choisir l'échéance.*
 8. Calibrage de $Q$ et de la confiance des views momentum. *Dans le code, à confirmer : force de 1 %, 2 % ou 4 % par an au-dessus de ce que suppose la SAA ; view momentum de 2 % par an avec 40 % de confiance.*
 9. Langue de l'interface : français ou anglais.
 10. Données StockTwits du prof : demander si elles couvrent des ETF (seulement pour le bonus LN7).
+
+## Décision validée
+
+5. **Méthode du rendement attendu** : les mesures gaussiennes de VaR, d'ES et de probabilité de perte utilisent les rendements attendus postérieurs de Black-Litterman $\bar\mu$. Sans views actives, $\bar\mu$ est égal au prior implicite. Le rendement attendu total du portefeuille inclut la rémunération du cash :
+   $$\mu_p = x^\top\bar\mu + w_{cash}\,r_f.$$
+   Les rendements et la volatilité sont annualisés et exprimés dans la monnaie de référence du client. Ces estimations prospectives sont conditionnelles aux hypothèses de Black-Litterman et aux views du client.
