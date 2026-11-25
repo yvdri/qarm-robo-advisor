@@ -1,4 +1,4 @@
-"""AXIOM visual identity, small style helpers and cached interface calls shared by the pages.
+"""Visual identity, small style helpers and cached interface calls shared by the pages.
 
 The visual layer is intentionally separate from the financial engine. Colours are also in
 ``.streamlit/config.toml`` and should be changed there together.
@@ -35,7 +35,7 @@ RADIUS = "22px"               # cards
 
 
 def apply_style():
-    """Global AXIOM style: violet surfaces, restrained borders and generous typography."""
+    """Global style: violet surfaces, restrained borders and generous typography."""
     st.markdown(
         f"""
         <style>

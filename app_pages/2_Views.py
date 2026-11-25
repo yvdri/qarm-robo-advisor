@@ -103,7 +103,7 @@ st.markdown(
     unsafe_allow_html=True,
 )
 
-ui.page_label("AXIOM · Your convictions")
+ui.page_label("Your convictions")
 
 if "profile" not in st.session_state or "currency" not in st.session_state:
     st.title("Make your convictions count.")

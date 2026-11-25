@@ -1,4 +1,4 @@
-"""Entry point of the AXIOM robo-advisor: page setup, shared style and top navigation.
+"""Entry point: page setup, shared style and top navigation.
 
 Run with:  streamlit run app.py
 Interface only: no financial computation here (that is in ``src/``).
@@ -8,7 +8,7 @@ import streamlit as st
 
 import ui
 
-st.set_page_config(page_title="AXIOM · Invest beyond the ordinary", layout="wide")
+st.set_page_config(page_title="QUANTITATIVE ROBO-ADVISOR · Invest beyond the ordinary", layout="wide")
 ui.apply_style()
 
 pages = [
