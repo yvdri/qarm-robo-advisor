@@ -11,7 +11,7 @@ from src import backtest, risk, saa
 
 ui.page_label("4 · Analyses")
 
-if "profile" not in st.session_state:
+if "profile" not in st.session_state or "currency" not in st.session_state:
     st.info("Start with the questionnaire: your analyses depend on your profile.")
     if st.button("Go to the questionnaire →", type="primary"):
         st.switch_page("app_pages/1_Profile.py")
@@ -56,10 +56,6 @@ st.markdown(
     "<h1>Understand your portfolio.</h1>"
     "<p>Explore the risks, diversification and historical performance of your investments.</p>"
     f"<span class='portfolio-meta'>{profile} profile · {currency}</span></div>",
-    unsafe_allow_html=True,
-)
-st.markdown(
-    "<script>window.parent.scrollTo({top: 0, behavior: 'instant'});</script>",
     unsafe_allow_html=True,
 )
 st.markdown(

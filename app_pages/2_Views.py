@@ -11,27 +11,14 @@ STRENGTH_LABELS = {f"{name} (+{size:.0%})": size for name, size in bl.STRENGTHS.
 
 
 def _choice_label(name):
+    """What the client reads for a choice; the selectors keep the name itself (format_func)."""
     if name == bl.PORTFOLIO:
         return "Portfolio (your whole SAA)"
     if name in bl.SECTORS:
-        return f"{name} (Sector (S&P 500))"
-    if name in ("Equity", "Gov. Bonds", "Credit", "Alternatives"):
+        return f"{name} (S&P 500)"
+    if bl.level(name) == "class":
         return f"{name} (asset class)"
-    if name == bl.US_LINE:
-        return name
     return name
-
-
-def _raw_choice(label):
-    suffixes = (" (Sector (S&P 500))", " (asset class)", " (S&P 500)")
-    for suffix in suffixes:
-        if label.endswith(suffix):
-            return label[: -len(suffix)]
-    return bl.PORTFOLIO if label == "Portfolio (your whole SAA)" else label
-
-
-def _choice_options(names):
-    return [_choice_label(name) for name in names]
 
 
 def _effect_text(a, b):
@@ -71,9 +58,8 @@ def _progress(step):
     )
 
 
-def _add_view(a, b, size, confidence):
+def _add_view(a, b, size, confidence, baskets):
     specs = st.session_state.setdefault("view_specs", [])
-    baskets = st.session_state["_view_baskets"]
     if len(specs) >= MAX_VIEWS:
         st.session_state["views_message"] = "You can add 5 views at most."
         return
@@ -120,7 +106,6 @@ st.session_state.setdefault("view_specs", [])
 
 res = ui.get_saa(currency)
 baskets = bl.view_baskets(res, profile)
-st.session_state["_view_baskets"] = baskets
 classes = list(res["A"].columns)
 lines = list(res["A"].index)
 te_max = bl.TE_MAX[profile]
@@ -131,6 +116,7 @@ st.session_state["view_specs"] = [
     if spec["a"] in baskets.columns and (spec["b"] is None or spec["b"] in baskets.columns)
 ]
 specs = st.session_state["view_specs"]
+n_active = sum(spec["confidence"] > 0 for spec in specs)   # a view with a confidence of 0 is ignored by Black-Litterman
 
 st.title("Make your convictions count." if screen == 0 else "See the impact of your convictions.")
 st.markdown(
@@ -139,7 +125,7 @@ st.markdown(
 )
 st.markdown(
     f"<div class='views-meta'><b>{profile}</b> profile &nbsp;·&nbsp; {currency} reference currency &nbsp;·&nbsp; "
-    f"{te_max:.0%} tracking-error limit" + (f" &nbsp;·&nbsp; {len(specs)} active view{'s' if len(specs) != 1 else ''}" if screen else "") + "</div>",
+    f"{te_max:.0%} tracking-error limit" + (f" &nbsp;·&nbsp; {n_active} active view{'s' if n_active != 1 else ''}" if screen else "") + "</div>",
     unsafe_allow_html=True,
 )
 _progress(screen)
@@ -151,12 +137,9 @@ if screen == 0:
         all_choices = classes + lines + list(bl.SECTORS) + [bl.PORTFOLIO]
         # Preserve order while avoiding duplicate labels in the selector.
         all_choices = list(dict.fromkeys(name for name in all_choices if name in baskets.columns))
-        a_options = [_choice_label(name) if name == bl.PORTFOLIO else name for name in all_choices]
-        a_value = st.selectbox("I expect", a_options, key="new_a")
-        a = _raw_choice(a_value)
+        a = st.selectbox("I expect", all_choices, key="new_a", format_func=_choice_label)
         b_choices = [name for name in all_choices if name != a and bl.can_compare(a, name, baskets)]
-        b_label = st.selectbox("to outperform", _choice_options(b_choices), key="new_b")
-        b = _raw_choice(b_label)
+        b = st.selectbox("to outperform", b_choices, key="new_b", format_func=_choice_label)
         prior = ui.get_taa(currency, profile, ())['returns_held']['Prior']
         assumed = bl.assumed_return(a, b, prior, baskets)
         st.markdown(f"**Initial annual return gap**  \n<span style='font-size:1.35rem;color:{ui.TEXT};'>{assumed:+.2%}</span>", unsafe_allow_html=True)
@@ -166,8 +149,8 @@ if screen == 0:
         target = assumed + strength
         st.markdown(f"**Expected relative return after your view**  \n<span style='font-size:1.15rem;color:{ui.TEXT};'>{target:+.2%} per year</span>", unsafe_allow_html=True)
         confidence_pct = st.slider("Confidence", 0, 100, 50, 5, key="new_confidence")
-        if st.button("Add this view", key="add_view", icon=":material/add:", type="primary", use_container_width=True):
-            _add_view(a, b, strength, confidence_pct / 100)
+        if st.button("Add this view", key="add_view", icon=":material/add:", type="primary", width="stretch"):
+            _add_view(a, b, strength, confidence_pct / 100, baskets)
             st.rerun()
         if st.session_state.get("views_message"):
             st.warning(st.session_state["views_message"])
@@ -227,7 +210,7 @@ if screen == 0:
                     st.caption(f"**After Black-Litterman:** gap of {summary['posterior']:+.1%} per year, with all your views and their confidence")
                     st.caption(f"**Effect:** {_effect_text(view_a, view_b)}")
 
-    st.button("Review portfolio impact →", key="review_impact", type="primary", use_container_width=True,
+    st.button("Review portfolio impact →", key="review_impact", type="primary", width="stretch",
               on_click=_set_screen, args=(1,))
 
 else:
@@ -245,5 +228,5 @@ else:
     with back:
         st.button("← Edit my views", key="edit_views", on_click=_set_screen, args=(0,))
     with forward:
-        if st.button("See my portfolio →", key="see_portfolio", type="primary", use_container_width=True):
+        if st.button("See my portfolio →", key="see_portfolio", type="primary", width="stretch"):
             st.switch_page("app_pages/3_Portfolio.py")

@@ -33,26 +33,30 @@ def solve_QP(mu_bar, cov_matrix, rf, gam, x0, te_max = None, fixed = None):
     gam is the risk aversion of the SAA, x0 the SAA, te_max the tracking error limit (none if None), and fixed
     the lines that keep their SAA weight.
     """
-    fixed = np.zeros(x0.shape, dtype = bool) if fixed is None else np.asarray(fixed, dtype = bool)
-    free = ~fixed
-    optimized_weights = x0.astype(float).copy()                          # a fixed line keeps its SAA weight
-    if not free.any():
-        return optimized_weights
+    x0 = np.asarray(x0, dtype = float)
+    free = np.ones(len(x0), dtype = bool) if fixed is None else ~np.asarray(fixed, dtype = bool)
+    if not free.any():                                                   # a fixed line keeps its SAA weight
+        return x0.copy()
 
     def full(y):                                                         # the whole portfolio, from the weights of the free lines
-        x = x0.astype(float).copy()
+        x = x0.copy()
         x[free] = y
         return x
 
     y0 = x0[free]
     # the cash comes from the SAA only, so a view can't change it: the total stays the same as in the SAA and a view buys
     # A by selling B (this is why every view is relative and adds up to 0). And no short selling
-    constraints = [LinearConstraint(np.ones(y0.shape), lb = y0.sum(), ub = y0.sum()), LinearConstraint(np.eye(y0.shape[0]), 0)]
+    constraints = [LinearConstraint(np.ones(len(y0)), lb = y0.sum(), ub = y0.sum()), LinearConstraint(np.eye(len(y0)), 0)]
     # the tracking error is a limit set by the profile, not a target to reach. tau does not matter here (see omega), so there
     # is nothing to calibrate: the views give the direction, the confidence gives the size, the limit only protects
     if te_max is not None:
-        # only an upper bound: a lower bound at 0 would be active at the start (the SAA) and stop the solver there
-        constraints = constraints + [NonlinearConstraint(lambda y: (full(y) - x0) @ cov_matrix @ (full(y) - x0), -np.inf, te_max ** 2)]
-    res = minimize(lambda y: QP(full(y), cov_matrix, mu_bar - rf, gam), y0, options = {'disp': False, 'ftol': 1e-12}, constraints = constraints)
-    optimized_weights = full(res.x)
-    return optimized_weights
+        # only an upper bound: a lower bound at 0 would be active at the start (the SAA) and stop the solver there.
+        # jac: the gradient of TE^2, 2 Sigma (x - x0), given to the solver so that it does not estimate it
+        constraints.append(NonlinearConstraint(lambda y: tracking_error(full(y), x0, cov_matrix) ** 2, -np.inf, te_max ** 2,
+                                               jac = lambda y: 2 * (cov_matrix @ (full(y) - x0))[free]))
+    # gradient of QP: Sigma x - gam (mu_bar - rf), on the free lines
+    res = minimize(lambda y: QP(full(y), cov_matrix, mu_bar - rf, gam), y0, jac = lambda y: (cov_matrix @ full(y) - gam * (mu_bar - rf))[free],
+                   options = {'disp': False, 'ftol': 1e-12, 'maxiter': 1000}, constraints = constraints)
+    if not res.success:                                                  # never show a portfolio the solver did not finish
+        raise RuntimeError(f"The final portfolio could not be computed: {res.message}")
+    return full(res.x)

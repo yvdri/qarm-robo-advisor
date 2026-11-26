@@ -8,15 +8,9 @@ import ui
 from src import saa
 
 
-CLASS_PALETTE = {
-    "Cash": "#64748B",
-    "Equity": "#8B5CF6",
-    "Gov. Bonds": "#38BDF8",
-    "Credit": "#2DD4BF",
-    "Alternatives": "#F5B86B",
-}
-VARIATION_POSITIVE = "#B59AFF"
-VARIATION_NEGATIVE = "#F08FA6"
+CLASS_PALETTE = ui.CLASS_COLORS
+VARIATION_POSITIVE = ui.ADDED
+VARIATION_NEGATIVE = ui.NEGATIVE
 
 
 def _progress(step):
@@ -95,11 +89,6 @@ st.markdown(
 )
 
 ui.page_label("Your portfolio")
-st.markdown(
-    "<div id='portfolio-top' style='scroll-margin-top:80px;'></div>"
-    "<script>window.parent.scrollTo({top: 0, behavior: 'instant'});</script>",
-    unsafe_allow_html=True,
-)
 
 if "profile" not in st.session_state or "currency" not in st.session_state:
     st.info("Start with the questionnaire: your portfolio depends on your profile.")
@@ -114,7 +103,8 @@ res = ui.get_saa(currency)
 stats = res["stats"].loc[profile]
 views = ui.client_views(res)
 taa = ui.get_taa(currency, profile, tuple(views))
-has_views = any(view.confidence > 0 for view in views)
+n_views = sum(view.confidence > 0 for view in views)   # a view with a confidence of 0 is ignored by Black-Litterman
+has_views = n_views > 0
 
 holdings = pd.DataFrame({
     "Class": res["line_class"].reindex(["Cash"] + list(taa["weights"].index)),
@@ -138,7 +128,7 @@ st.title(titles[screen])
 st.markdown(subtitles[screen])
 st.markdown(
     f"<div class='portfolio-meta'><b>{profile}</b> profile &nbsp;·&nbsp; {currency} reference currency"
-    + (f" &nbsp;·&nbsp; {len(views)} active view{'s' if len(views) != 1 else ''}" if screen == 0 else "")
+    + (f" &nbsp;·&nbsp; {n_views} active view{'s' if n_views != 1 else ''}" if screen == 0 else "")
     + "</div>",
     unsafe_allow_html=True,
 )
@@ -176,7 +166,7 @@ if screen == 0:
     legend.markdown(f"<div style='margin-top:20px;'>{header}{rows}</div>", unsafe_allow_html=True)
     st.caption(f"Equity is {100 * w['Equity']:.0f}% of the capital but {100 * rc['Equity']:.0f}% of the risk: "
                "it moves much more than bonds.")
-    st.button("Explore your holdings →", key="explore_holdings", type="primary", use_container_width=True,
+    st.button("Explore your holdings →", key="explore_holdings", type="primary", width="stretch",
               on_click=_set_screen, args=(1,))
 
 
@@ -257,7 +247,7 @@ elif screen == 1:
         st.button("← Overview", key="portfolio_overview", on_click=_set_screen, args=(0,))
     with forward:
         st.button("Historical illustration →", key="historical_illustration", type="primary",
-                  use_container_width=True, on_click=_set_screen, args=(2,))
+                  width="stretch", on_click=_set_screen, args=(2,))
 
 
 else:
@@ -296,5 +286,5 @@ else:
     with back:
         st.button("← Holdings", key="portfolio_holdings", on_click=_set_screen, args=(1,))
     with forward:
-        if st.button("Explore portfolio risk →", key="portfolio_risk", type="primary", use_container_width=True):
+        if st.button("Explore portfolio risk →", key="portfolio_risk", type="primary", width="stretch"):
             st.switch_page("app_pages/4_Analyses.py")

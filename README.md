@@ -2,7 +2,7 @@
 
 An automated investment advisor (**Streamlit** web app): each client gets an ETF portfolio matched to their risk profile, horizon, reference currency and constraints. One engine serves very different clients, and the app reacts live when a constraint or a view changes.
 
-> **Status: work in progress.** The data pipeline, the SAA (risk budgeting, three profiles, three currencies), the risk questionnaire, Black-Litterman (views of the client, final portfolio under a tracking-error budget; the momentum view is written and tested but not offered on the site for now) and the Profile, Views and Portfolio pages are done. Alert 2, the Analyses page (stress tests, probability of loss) and the backtest are not started: see [Progress](#progress). Several design choices are still open or to confirm (section [Design decisions](#design-decisions)). README last updated: 2026-11-24.
+> **Status: work in progress.** The data pipeline, the SAA (risk budgeting, three profiles, three currencies), the risk questionnaire, Black-Litterman (views of the client, final portfolio under a tracking-error budget; the momentum view is written and tested but not offered to the client, it is used by the backtest), the Profile, Views and Portfolio pages and the Analyses page (VaR, ES, probability of loss, diversification, stress tests, backtest) are done. Still to do: alert 2 with the client's limits and exclusions, the ETF of each line, the demo clients: see [Progress](#progress). Several design choices are still open or to confirm (section [Design decisions](#design-decisions)). README last updated: 2026-11-26.
 
 ## Contents
 
@@ -46,7 +46,7 @@ Datastream / SNB / ECB → clean monthly returns → returns in the client's cur
         → profile (fixed risk budgets, target volatility)
         → risky SAA x_RB → mix with cash → SAA x0                          ← built (src/saa.py)
         → prior μ̃ → views → posterior μ̄ → final portfolio x* (TE budget)   ← built (src/black_litterman.py, src/optimization.py)
-        → risk analyses and backtest                                        ← to do
+        → risk analyses and backtest                                        ← built (src/risk.py, src/backtest.py)
 ```
 
 Formulas and consistency tests: [`docs/METHODOLOGY.md`](docs/METHODOLOGY.md) (still in French).
@@ -69,7 +69,8 @@ The capital is not asked: it plays no role in the optimisation.
 
 **Outputs done** (Portfolio page): target volatility, SAA weights by asset class and by line, risk contribution of each class and line (capital against risk), and the historical behaviour of *today's* portfolio since 2001 (annual return, maximum drawdown, 2008, March 2020 and 2022).
 **Outputs done** (Views and Portfolio pages): the portfolio with the client's views next to the SAA: expected return of the portfolio (both valued with the views), tracking error against its budget, information ratio, volatility and cash, each figure with a short help, then the expected return of each market before and after the views and the change of each weight.
-**Outputs to do**: investment vehicle (ETF), stress tests and probability of loss on the Analyses page, Gaussian VaR and ES, backtest.
+**Outputs done** (Analyses page): Gaussian VaR and ES and probability of loss (LN6), diversification ratio and concentration of the risk, stress tests on 2008, Covid and 2022, and a rolling backtest of the SAA and of the SAA with momentum views against a 60/40 benchmark.
+**Outputs to do**: investment vehicle (ETF) of each line.
 
 **Demo clients**, loadable in one click (to do):
 1. conservative retiree, short horizon, in CHF ;
@@ -97,7 +98,7 @@ notebooks/   ◄── explore, plot, check ──     src/*.py : pure functions
 
 - **`scripts/`** are one-off jobs run by hand: the two download scripts (the only code that goes online) and `build_clean_data.py` (raw → clean). The app does not run them.
 - **`data/clean/`** is what the engine reads. Nothing in `src/` or `app_pages/` touches `data/raw/`.
-- **`notebooks/`** are the lab: exploratory data analysis, checks, plots, and the step-by-step explanation of a method (`03_saa.ipynb`, `04_black_litterman.ipynb`). They are for the authors and are not imported by the app.
+- **`notebooks/`** are the lab: exploratory data analysis, checks, plots, and the step-by-step explanation of a method (`03_saa.ipynb`, `04_black_litterman.ipynb`, `05_analyses.ipynb`). They are for the authors and are not imported by the app.
 - **`src/`** is the engine: pure functions with type hints and a short docstring saying what each one does. Each function has at least one invariant test in `tests/`. Moving a method from a notebook to `src/` is the step that makes it reusable, testable and callable from the site.
 - **`app_pages/`** only does interface: read the client's inputs, call `src/`, show the result. No financial computation here.
 - **`st.session_state`** carries the client's inputs from page to page: `answers`, `profile`, `currency` and `horizon` are written by the Profile page, `view_specs` (the views of the client) by the Views page, and the other pages read them. Everything else is recomputed from these inputs, with `st.cache_data` for the heavy parts (`ui.get_saa(currency)` and `ui.get_taa(currency, profile, views)`, shared by the pages, so the covariance and the optimisations run once per currency and per set of views).
@@ -113,20 +114,20 @@ Both `import ui` and `from src import ...` assume the app is launched **from the
 qarm-robo-advisor/
 ├── app.py                  # Streamlit entry point: page setup, theme, top navigation (st.navigation)
 ├── ui.py                   # colours, style helpers (plotly charts) and cached calls to the engine, shared by the pages
-├── .streamlit/config.toml  # dark theme of the app ("Signal": black, white, one lime accent)
+├── .streamlit/config.toml  # dark theme of the app (violet accent, fonts Inter and Space Grotesk); the same colours are in ui.py
 ├── app_pages/              # one page per step (interface only)
-│   ├── 0_Home.py           # home page
+│   ├── 0_Home.py           # home page: the four steps of the journey
 │   ├── 1_Profile.py        # questionnaire (one question per screen), profile, currency, alert 1; leads to the Views page
-│   ├── 2_Views.py          # views (builder, strength and confidence sliders, a message under each view), key figures of what they change, alert 3
-│   ├── 3_Portfolio.py      # one portfolio: holdings (SAA and views in one chart), capital against risk, history of the SAA
-│   └── 4_Analyses.py       # stress tests, probability of loss, backtest (placeholder)
+│   ├── 2_Views.py          # two screens: the view builder (strength, confidence, what the SAA assumes), then the key figures of what the views change, alert 3
+│   ├── 3_Portfolio.py      # three screens: overview (capital against risk), holdings line by line and by S&P 500 sector, history of the SAA
+│   └── 4_Analyses.py       # four tabs: risk (VaR, ES, probability of loss), diversification, stress tests, backtest
 ├── src/                    # the engine, no Streamlit import
 │   ├── saa.py              # SAA by risk budgeting + cash to reach the target volatility; also loads the clean returns, converts currency and applies Ledoit-Wolf (done)
 │   ├── profile.py          # questionnaire → recommended profile, alert 1 (done)
-│   ├── risk.py             # volatility, risk contributions, max drawdown (done); VaR/ES, loss probability, stress tests (signatures only)
+│   ├── risk.py             # volatility, risk contributions, diversification ratio, concentration, Gaussian VaR/ES, probability of loss, stress tests, max drawdown
 │   ├── black_litterman.py  # prior, views (P, Q, omega from the confidence), posterior, momentum view, final portfolio (done)
 │   ├── optimization.py     # QP of the lab under constraints, with the tracking-error budget (done)
-│   └── backtest.py         # rolling window, turnover, costs (signatures only)
+│   └── backtest.py         # rolling-window backtest: quarterly rebalancing, weight drift, turnover, costs, 60/40 benchmark
 ├── data/
 │   ├── raw/                # raw data, as downloaded: datastream.xlsx, sp500tr_datastream.xlsx, SARON (SNB), EURIBOR (ECB), S&P 500 sector weights (MacroMicro)
 │   └── clean/              # monthly_returns.csv, monthly_prices.csv, series.csv, sp500_sector_weights.csv (written by build_clean_data.py)
@@ -136,7 +137,8 @@ qarm-robo-advisor/
 ├── notebooks/              # exploration and checks (not part of the app)
 │   ├── 01_eda_by_group.ipynb    # exploratory analysis by group of series (statistics, correlations, currency, normality)
 │   ├── 03_saa.ipynb             # SAA by risk budgeting, step by step, for USD, CHF and EUR clients
-│   └── 04_black_litterman.ipynb # Black-Litterman: Example 4 of LN4, prior, views, confidence, optimisation, momentum, where our choices come from
+│   ├── 04_black_litterman.ipynb # Black-Litterman: Example 4 of LN4, prior, views, confidence, optimisation, momentum, where our choices come from
+│   └── 05_analyses.ipynb        # what the Analyses page shows: VaR/ES (Gaussian against historical), diversification, stress tests, backtest with costs
 ├── tests/                  # invariant tests of the engine and smoke tests of the pages (pytest)
 ├── docs/
 │   ├── PROJECT_BRIEF.md    # product, inputs, universe, outputs, open decisions (French)
@@ -156,7 +158,7 @@ Architecture rules:
 
 ## Installation and launch
 
-Python 3.13 was used to check the installation, the tests and every page of the app; part of the group works with 3.11. When a `git pull` changes `requirements.txt` or `requirements-dev.txt`, run the same `pip install -r` again.
+The versions in `requirements.txt` and `requirements-dev.txt` are **pinned**: they are the ones the tests and every page of the app were checked with, on Python 3.11 (2026-11-26). When a `git pull` changes `requirements.txt` or `requirements-dev.txt`, run the same `pip install -r` again.
 
 ```bash
 python3 -m venv .venv
@@ -174,7 +176,7 @@ To work on the project (tests, notebooks, data scripts; not needed to run the ap
 pip install -r requirements-dev.txt
 ```
 
-Tests (they need the development tools; all pass, and the one for the backtest is skipped until that module is implemented):
+Tests (they need the development tools; all pass):
 
 ```bash
 pytest
@@ -300,7 +302,7 @@ Cleaning done by the script (each step fixes an issue found when exploring the r
 - **cash return** of month *t* = annual rate at the end of month *t−1* ÷ 1200 (for EURIBOR: the monthly average of month *t−1*);
 - **FX**: `USD in CHF` is the monthly change of `SWISSF$`; `USD in EUR` is the change of the inverted `USEURSP`.
 
-Still to check: the SNB monthly SARON is read as a month-end value, but it differs from the average of the daily SARON by 0.03 point on average (up to 0.5 point), so the convention of that file is not confirmed. The SARON is negative from 2015 to 2022 (minimum −0.79%): this is normal. Before 1999 (launch of EURIBOR), the ECB series is a reconstruction (euro zone of changing composition).
+The SNB monthly SARON is the value at the end of the month (checked on 2026-11-20 against the daily SARON); it differs from the monthly average of the daily SARON by 0.03 point on average (up to 0.5 point). The SARON is negative from 2015 to 2022 (minimum −0.79%): this is normal. Before 1999 (launch of EURIBOR), the ECB series is a reconstruction (euro zone of changing composition).
 
 **Currency conversion** is done in `src/saa.py` (`client_returns`): `r_client = (1 + r_USD)(1 + fx) − 1`, with no hedging. A CHF or EUR client also holds its local 7-10Y government bonds, which are already in its currency.
 
@@ -350,7 +352,7 @@ Implemented in `src/black_litterman.py` and `src/optimization.py`, explained ste
 6. **Final portfolio** (`solve_QP`). The `QP` problem of the lab with `gam = 1 / implied_phi`, on the excess returns `mu_bar − rf`, with the weights adding up to the same total as the SAA (budget constraint on the risky part: the cash is fixed by the SAA, the profile gives the target volatility and so the share at risk, and the views never change it), short selling prohibited, and a **tracking-error budget** `σ(x − x0) ≤ TE*` written as a `NonlinearConstraint` (ours: it replaces the calibration of `τ` of the lab, option A of decision n° 1). First-draft budgets: 1% (Conservative), 2% (Balanced), 3% (Dynamic). The notebook also redoes the calibration of the lab (option B). Without views we get `x* = x0`. With relative views and this budget, the optimum moves only the lines of the baskets (`x* − x0` is a combination of the rows of `P`, since `1ᵀ Pᵀ = 0`); the tracking-error budget only makes the bets smaller, it does not change their direction, except when a bound bites (no short selling): then other lines may move.
 7. **Momentum view** (ours, not in the course). 12-1 momentum of each line (last 12 months without the most recent one); view "the top third beats the bottom third" by 2% per year more than assumed, with a confidence of 40%.
 
-On the site, the client goes from the **Profile** page to the **Views** page, then to the **Portfolio** page. The **Views** page offers a builder (a class beats another class, a market another market, a sector another sector, or any of them against the whole portfolio), a slider for the strength and one for the confidence of each view, and the four figures of what the views change (expected return, tracking error with its budget, information ratio, volatility, each with a short help; no cash figure, it is the one of the SAA). It shows no weights: they are on the Portfolio page. Under each view, four lines: what the SAA assumes for A and B and the gap between them (`p'·implied_mu`), the gap that the view aims at (that gap plus the strength), the gap after Black-Litterman (`p'·mu_bar`, which takes all the views into account), and the effect on the portfolio ("A ↑, B ↓, the rest does not move"; against the portfolio: "A ↑, everything else ↓ in proportion to your SAA"). The **Portfolio** page shows one portfolio, the SAA moved by the views (the SAA itself when there are no views): the four figures, then one chart of the holdings in which each bar is the weight that stays (grey), the weight that the views add (lime) or remove (red), with the final weight and the change at the end of the bar; the detail by S&P 500 sector inside US Large Cap when the views change it (same chart); a collapsed table with the numbers and the risk of each line; capital and risk by asset class for this portfolio; and, at the bottom, how the SAA would have behaved since 2001. The views are kept in `st.session_state` (`view_specs`), and alert 3 appears when they raise the volatility above the target of the profile.
+On the site, the client goes from the **Profile** page to the **Views** page, then to the **Portfolio** page and the **Analyses** page. The **Views** page has two screens. On the first, a builder (a class beats another class, a market another market, a sector another sector, or any of them against the whole portfolio) shows the gap that the SAA assumes between A and B (`p'·implied_mu`), the client chooses a strength (1%, 2% or 4% per year) and a confidence, and each view added shows three numbers: the gap assumed by the SAA, the gap that the view aims at, and the gap after Black-Litterman (`p'·mu_bar`, which takes all the views into account); its technical details also give the effect on the portfolio ("A ↑, B ↓, the rest does not move"; against the portfolio: "A ↑, everything else ↓ in proportion to your SAA"). The second screen gives the four figures of what the views change (expected return, tracking error with its budget, information ratio, volatility, each with a short help; no cash figure, it is the one of the SAA). The **Portfolio** page shows one portfolio, the SAA moved by the views (the SAA itself when there are no views), on three screens: the four figures and capital against risk by asset class; the holdings line by line with the change of each weight, and the detail of US Large Cap by S&P 500 sector; and how the SAA would have behaved since 2001. The views are kept in `st.session_state` (`view_specs`), and alert 3 appears when they raise the volatility above the target of the profile.
 
 Checks (`tests/`): Example 4 of LN4 and the solution of the lab; without views `x* = x0`; one view moves its return by the fraction `c`; `c = 100%` imposes the view; `τ` cancels out; the constraints (`x ≥ 0`, cash ≥ 0, tracking error ≤ budget) hold for strong views in the three currencies; a view never changes the cash; a view between two lines moves only these two, by equal and opposite amounts; a view against the portfolio is paid by all the other lines in proportion to the SAA; every row of `P` adds up to 0; the tracking-error budget shrinks a bet without changing its direction; the pages run without an exception.
 
@@ -377,8 +379,8 @@ Planned development order:
 - [x] 2. SAA by risk budgeting with a target volatility, for the three profiles and the three currencies (first version). Still missing: the client's limits per class and exclusions
 - [x] 3. Black-Litterman: views of the client and momentum view, confidence of each view, tracking-error budget (first version, constants to calibrate)
 - [ ] 4. Alert 2 (the client's limits contradict the bounds of the profile). Alert 3 and the risk decomposition are done (Views and Portfolio pages)
-- [ ] 5. Stress tests and probability of loss. Questionnaire and alert 1 are done; the returns of today's portfolio in 2008, March 2020 and 2022 are on the Portfolio page, the Analyses page is a placeholder
-- [ ] 6. Backtest with turnover and momentum views
+- [x] 5. Stress tests, probability of loss, Gaussian VaR and ES, diversification (Analyses page). Questionnaire and alert 1 are done
+- [x] 6. Backtest with turnover and momentum views (Analyses page; transaction costs set to 0% for now)
 - [ ] 7. Bonus: hedging, resampling after BL (LN3), sentiment views (LN7)
 
 ## Design decisions
@@ -391,9 +393,9 @@ Detailed source of truth: section "Décisions ouvertes" of [`docs/PROJECT_BRIEF.
 |---|---|---|---|
 | 1 | TE budget and τ: TE as a constraint of the final optimisation (option A, recommended) or Ω independent of τ with τ calibrated (option B). With the current confidence formula, τ cancels out of the posterior | In the code, to confirm | Option A: a confidence for each view and the TE budget as a constraint (`TE_MAX`: 1%, 2%, 3%). The notebook `04_black_litterman.ipynb` also redoes the calibration of τ of the lab (option B) |
 | 2 | Calibration of the risk budgets per class: the target volatility of an aggressive profile may be unreachable if too much budget goes to equity | In the code, to confirm | Fixed risk budgets and target volatilities per profile (table in [The SAA as built today](#the-saa-as-built-today)); government bonds set at 5% by hand in the Dynamic profile so that 11% is reachable |
-| 3 | Granularity of the equity universe: regions, or US sectors plus other regions (avoid mixing US, US sectors and small caps: Σ nearly singular). The data contain both: S&P 500 sectors, Russell 2000 and MSCI regions | In the code, to confirm | The SAA uses regions plus US small caps; the sectors are only used by the exploratory notebooks. Client exclusions (e.g. energy) are not implemented yet |
+| 3 | Granularity of the equity universe: regions, or US sectors plus other regions (avoid mixing US, US sectors and small caps: Σ nearly singular). The data contain both: S&P 500 sectors, Russell 2000 and MSCI regions | In the code, to confirm | The SAA uses regions plus US small caps, and holds US Large Cap through its 11 S&P 500 sectors (shown as one line), so a view can compare two sectors. Client exclusions (e.g. energy) are not implemented yet |
 | 4 | Sharpe of the prior: historical Sharpe of the SAA (proposed) or a fixed value as in Example 4 of LN4 | In the code, to confirm | Historical Sharpe ratio of the SAA, between 0.5 and 0.7 for the nine cases (3 profiles × 3 currencies) |
-| 5 | Expected return for the probability of loss and the VaR: posterior μ̄, historical μ̂ or other | Open | — |
+| 5 | Expected return for the probability of loss and the VaR: posterior μ̄, historical μ̂ or other | Answered | Posterior μ̄ of Black-Litterman (the implied prior when there is no view), plus the return of the cash: `μ_p = xᵀμ̄ + w_cash · r` (`docs/PROJECT_BRIEF.md`) |
 | 6 | Final universe: which series to keep, and which ETF (SIX, Xetra) is the implementation vehicle of each | Partially answered | The estimation series are the Datastream indices, S&P 500 Total Return included (list in [Data](#data)); the SAA uses 11 lines. The ETF vehicles and their histories are still to choose |
 | 7 | Short rate of the cash per currency | In the code, to confirm | USD: 3-month T-bill; CHF: SARON; EUR: 3-month EURIBOR |
 | 8 | Calibration of Q and of the confidence of the momentum views | In the code, to confirm | Strengths of a relative view: 1%, 2%, 4% per year over what the SAA assumes. Momentum view: 2% per year with a confidence of 40% (first drafts) |
@@ -439,6 +441,10 @@ Structure questions raised when the skeleton was created:
 | 2026-11-24 | Modelling decisions for the views and the cash, fixed (they are not reopened): (1) the cash comes from the SAA only (target volatility → share at risk `k` → cash `1 − k`) and Black-Litterman never touches it; (2) relative views only, of three types (sector against sector, class against class, market or class against the rest of the portfolio); (3) fixed weights inside the baskets, and a "Portfolio" basket equal to the SAA without its cash, rescaled to 1; (4) the gap of a view is measured against the SAA (`Q = p'·implied_mu + strength`); (5) a message under each view; (6) the tracking-error budget only shrinks the bets. **Third type of view**: `view_baskets(saa_result, profile)` adds the basket "Portfolio" (`x0 / x0.sum()`); "A beats Portfolio" is `p = e_A − x0 / x0.sum()` (also "Portfolio beats A"); it replaces the absolute view ("Gold goes up"), is paid by every other line in proportion to the SAA, and its row of `P` adds up to 0 like all the others (checked in `make_view` and `build_views`). **Message under each view** on the Views page (`bl.view_summary`): returns assumed by the SAA for A and B and their gap, target gap of the view, gap after Black-Litterman, effect. The sector weights are today's (last month end); the future backtest will use the weights at the date of each rebalancing, without look-ahead |
 | 2026-11-24 | **Pages redone, one story from the profile to the portfolio.** The Profile page leads to the **Views** page, then to the Portfolio page (the home page shows the four steps). Views page: the **momentum view** and the **one-click views** are removed (the momentum code stays in `src/` with its tests, we may offer it again later); the **Cash** figure is removed (it is the one of the SAA); the charts and the table that repeated the weights are removed, the Portfolio page shows them. Portfolio page: SAA and views are no longer two sections, there is **one portfolio** (the SAA when there are no views) and one chart of the holdings where each bar is grey for the weight that stays, lime for the weight added and red for the weight removed, one on top of the other; the capital and risk by class are those of this portfolio; the history of the SAA, which does not include the views, moves to the bottom and says so. `ui.weights_chart` draws it (also used for the sectors) |
 | 2026-11-24 | `notebooks/04_black_litterman.ipynb`: new section 7 **"Where our choices come from"**, short, on the five choices that are ours and not part of the standard model: `P` built from baskets, `Q = P·μ̃ + strength`, `Ω` deduced from the confidence (so τ cancels), a tracking-error limit instead of calibrating τ, fixed cash and relative views only. The references to the course that had come back in the text of the notebook (sections 2, 3 and 4) are removed: they stay in the README and in `docs/` |
+| 2026-11-25 | **Analyses page and backtest** (`src/backtest.py`, the risk measures of `src/risk.py`, `app_pages/4_Analyses.py`): Gaussian VaR, ES and probability of loss with the posterior μ̄ (decision n° 5), diversification ratio and concentration, stress tests, and a rolling backtest (60 months, quarterly rebalancing) of the SAA, of the SAA with momentum views and of a 60/40 benchmark. New look of the app (violet theme), Views and Portfolio pages split into screens |
+| 2026-11-26 | Fixes after an audit: the page tests follow the new screens (and every screen and tab of the app is now run by the tests); the final optimisation and the risk budgeting stop with an error instead of returning an unfinished result (`maxiter` raised to 1000; the risk budgeting checks that the contributions equal the budgets); package versions pinned; unused chart helpers of `ui.py` and their tests removed; one colour per class for the whole app; the Analyses page also asks for the currency; the scroll scripts, which Streamlit does not run, removed |
+| 2026-11-26 | `notebooks/05_analyses.ipynb` added, in the style of the labs: the formulas of the Analyses page written by hand and checked against `src/risk.py` and `src/backtest.py`, the Gaussian VaR compared with the historical one, and the backtest with costs of 10 bps |
+| 2026-11-26 | `src/` written in the style of the notebooks: `backtest.py` (570 → 120 lines) and the end of `risk.py` keep the formulas and drop the checks of inputs that only our own code supplies (with the tests of their error messages); the final optimisation receives its exact gradients (same weights to 10⁻⁶, backtests about 30% faster); a few calculations done twice in `black_litterman.py` are done once. Every result is unchanged (checked against the previous version on all currencies and profiles). |
 
 ### Decisions already fixed by the brief
 
@@ -454,8 +460,7 @@ Structure questions raised when the skeleton was created:
 ### Provisional choices (to confirm)
 
 - Weights and expected returns as `pd.Series`, Σ as `pd.DataFrame`, indexed by asset name.
-- Risk primitives (volatility, risk contributions, max drawdown) live in `risk.py` and are imported by `saa.py`; `optimization.py` and `backtest.py` will import them too.
-- The invariant tests of `docs/METHODOLOGY.md` for the modules not yet implemented exist as skipped tests, to be activated module by module.
+- Risk primitives (volatility, risk contributions, max drawdown) live in `risk.py` and are imported by `saa.py`, `black_litterman.py` and `backtest.py`.
 - The questionnaire (questions, points, thresholds at 1/3 and 2/3) is a first draft to be validated by the group; everything is in `QUESTIONS` in `src/profile.py`.
 - Black-Litterman: the strengths (1%, 2%, 4%), the tracking-error budgets (1%, 2%, 3%) and the momentum view (2%, confidence 40%) are first drafts, kept in constants at the top of `src/black_litterman.py`.
 
@@ -465,6 +470,8 @@ Structure questions raised when the skeleton was created:
 - Risk budgeting puts a lot of capital in low-volatility assets (see decision n° 2).
 - The estimation uses total return **indices**, not the ETFs: management fees, replication gap and transaction costs are not in the historical returns. To say in the presentation.
 - The history shown on the Portfolio page is today's weights on past returns, without currency hedging: it is not a backtest.
+- The backtest re-estimates Σ and the SAA on each 60-month window, but the risk budgets, the target volatilities and the market caps of the equity lines are today's: the backtest is not completely free of hindsight. Transaction costs are set to 0% for now.
+- The Portfolio page (calendar year 2008, each month's S&P 500 sector weights, SAA) and the stress tests of the Analyses page (October 2007 to February 2009, today's sector weights, portfolio with views) do not use the same definitions, so their figures differ a little.
 - The common period starts in 2001-11 because of the S&P 500 real-estate sector.
 - Black-Litterman is sensitive: a small change of an expected return can move the weights a lot, which is why the tracking-error budget is a hard constraint. The prior also depends on the historical Sharpe ratio of the SAA, hence on the sample 2001-2026.
 - The momentum view is a weak and noisy signal, and its size and confidence are judgement calls (decision n° 8).

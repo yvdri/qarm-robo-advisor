@@ -4,7 +4,6 @@ The visual layer is intentionally separate from the financial engine. Colours ar
 ``.streamlit/config.toml`` and should be changed there together.
 """
 
-import plotly.graph_objects as go
 import streamlit as st
 
 from src import black_litterman as bl
@@ -25,8 +24,8 @@ ADDED = "#B59AFF"       # weight that the views add
 REMOVED = NEGATIVE      # weight that the views remove
 
 # One colour per asset class (data series): equity takes the accent, the others are clearly distinct
-CLASS_COLORS = {"Cash": "#5B526D", "Equity": "#8B5CF6", "Gov. Bonds": "#B59AFF",
-                "Credit": "#7D6AAE", "Alternatives": "#C6A8FF"}
+CLASS_COLORS = {"Cash": "#64748B", "Equity": "#8B5CF6", "Gov. Bonds": "#38BDF8",
+                "Credit": "#2DD4BF", "Alternatives": "#F5B86B"}
 
 # ---- Type and shape ------------------------------------------------------------------------------
 HEAD_FONT = "Space Grotesk"   # titles and numbers
@@ -107,71 +106,6 @@ def views_effect(taa, profile):
                    title="More risk than your target")
 
 
-def weights_chart(table):
-    """One horizontal bar per line: the weight that stays (grey), the weight that the views add (lime) or remove (red).
-
-    table: one row per line, with the columns "SAA" and "With views" (in % of the portfolio) and, if wanted, "Class"
-    (the colour of the dot before the name, and a gap between two classes). A removed weight is drawn in red up to
-    the weight of the SAA, an added weight in lime on top of what stays, so the end of the bar is the larger of the two weights.
-    """
-    rows, previous = [], None
-    for name, row in table.iterrows():
-        group = row.get("Class")
-        if rows and group != previous:
-            rows.append(None)                                                     # a gap between two classes
-        rows.append((name, row))
-        previous = group
-    labels, kept, added, removed, hover, notes = [], [], [], [], [], []
-    for item in rows:
-        if item is None:
-            labels.append(" " * (len(labels) + 1))                                # a label of spaces, different each time
-            kept.append(0.0), added.append(0.0), removed.append(0.0), hover.append(""), notes.append(None)
-            continue
-        name, row = item
-        old, new = max(float(row["SAA"]), 0.0), max(float(row["With views"]), 0.0)     # the solver can leave a weight of -0.0000001
-        change = new - old
-        dot = f"<span style='color:{CLASS_COLORS[row['Class']]}'>●</span>  " if row.get("Class") in CLASS_COLORS else ""
-        labels.append(dot + name)
-        kept.append(min(old, new)), added.append(max(change, 0.0)), removed.append(max(-change, 0.0))
-        hover.append(f"<b>{name}</b><br>SAA {old:.1f}% → with your views {new:.1f}%" if abs(change) >= 0.05 else f"<b>{name}</b><br>{new:.1f}%")
-        colour = ADDED if change > 0 else REMOVED
-        notes.append(f"<b>{new:.1f}%</b>" + (f"  <span style='color:{colour}'>{change:+.1f}</span>" if abs(change) >= 0.05 else ""))
-    fig = go.Figure()
-    fig.add_bar(y=labels, x=kept, orientation="h", name="Weight kept", marker_color=KEPT, customdata=hover, hovertemplate="%{customdata}<extra></extra>")
-    if any(added):
-        fig.add_bar(y=labels, x=added, orientation="h", name="Added by your views", marker_color=ADDED, customdata=hover, hovertemplate="%{customdata}<extra></extra>")
-    if any(removed):
-        fig.add_bar(y=labels, x=removed, orientation="h", name="Removed by your views", marker_color=REMOVED, customdata=hover, hovertemplate="%{customdata}<extra></extra>")
-    ends = [k + a + r for k, a, r in zip(kept, added, removed)]
-    for label, end, note in zip(labels, ends, notes):
-        if note:
-            fig.add_annotation(x=end, y=label, text=note, showarrow=False, xanchor="left", xshift=8, font=dict(size=13, color=TEXT))
-    plotly_layout(fig, height=70 + 30 * len(labels))
-    fig.update_layout(barmode="stack", bargap=0.3, showlegend=any(added) or any(removed), margin=dict(t=40, b=10, l=10, r=10),
-                      legend_traceorder="normal")
-    fig.update_xaxes(visible=False, range=[0, 1.3 * max(ends)])
-    fig.update_yaxes(autorange="reversed", showgrid=False)
-    return fig
-
-
-def sector_detail(taa):
-    """Inside US Large Cap: the weight of each S&P 500 sector, drawn like the other holdings.
-
-    Shown only when the views change how US Large Cap is split between its sectors (a sector view does; a view on
-    US Large Cap as a whole moves all its sectors together and keeps the split).
-    """
-    sectors = taa["sectors"]
-    share = sectors[["SAA", "With views"]] / sectors[["SAA", "With views"]].sum()     # share of each sector in US Large Cap
-    if (share["With views"] - share["SAA"]).abs().max() < 0.0005:
-        return
-    table = 100 * sectors[["SAA", "With views"]]
-    table.index = [name.removeprefix("US ").removesuffix(" Sector") for name in table.index]
-    st.markdown("**Inside US Large Cap: the S&P 500 sectors**")
-    st.plotly_chart(weights_chart(table), width="stretch", config=PLOTLY_CONFIG,
-                    alt="Bars of the weight of each S&P 500 sector: what stays, what your views add and what they remove")
-    st.caption("Weights in % of the whole portfolio. In the SAA the sectors have their S&P 500 weights: a sector view moves weight from one sector to another.")
-
-
 def page_label(text):
     """Discreet page label, top left (instead of a big title)."""
     st.markdown(
@@ -191,33 +125,3 @@ def plotly_layout(fig, height=380, y_title=None):
         xaxis=dict(gridcolor=LINE),
     )
     return fig
-
-
-def progress_dots(step, n, center=False):
-    """Row of n dots: answered questions filled, current one outlined, the rest grey. The dot that was
-    just filled gets a short animation, so the row fills one dot at a time as the client moves on."""
-    dots = []
-    for i in range(n):
-        if i < step:
-            style = f"background: {ACCENT}; border-color: {ACCENT};"
-            if i == step - 1:
-                style += " animation: qarm-fill 0.4s ease-out;"
-        elif i == step:
-            style = f"background: transparent; border-color: {ACCENT};"
-        else:
-            style = "background: transparent; border-color: #3A3A3A;"
-        dots.append(f'<span style="width: 14px; height: 14px; border-radius: 50%; border: 2px solid; '
-                    f'box-sizing: border-box; display: inline-block; {style}"></span>')
-    counter = f"{min(step + 1, n)} / {n}" if step < n else "Done"
-    st.markdown(
-        "<style>@keyframes qarm-fill { from { transform: scale(0.4); opacity: 0.3; } "
-        "to { transform: scale(1); opacity: 1; } }</style>"
-        f'<div role="progressbar" aria-valuemin="0" aria-valuemax="{n}" aria-valuenow="{step}" '
-        f'aria-label="Questionnaire progress" style="display: flex; align-items: center; gap: 12px; margin: 4px 0 28px; '
-        f'justify-content: {"center" if center else "flex-start"};">'
-        + "".join(dots)
-        + f'<span style="margin-left: 10px; color: {MUTED}; font-family: \'{HEAD_FONT}\', sans-serif; '
-          f'font-size: 0.8rem;">{counter}</span></div>',
-        unsafe_allow_html=True,
-    )
-

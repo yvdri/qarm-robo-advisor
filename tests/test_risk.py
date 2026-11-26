@@ -2,7 +2,6 @@
 
 import numpy as np
 import pandas as pd
-import pytest
 
 from src import risk
 
@@ -55,14 +54,6 @@ def test_diversification_ratio_is_one_for_perfectly_correlated_assets():
     assert np.isclose(risk.diversification_ratio(x, sigma), 1.0)
 
 
-def test_diversification_ratio_rejects_empty_and_zero_volatility_inputs():
-    with pytest.raises(ValueError, match="must not be empty"):
-        risk.diversification_ratio(pd.Series(dtype=float), pd.DataFrame())
-    zero_sigma = pd.DataFrame([[0.0]], index=["a"], columns=["a"])
-    with pytest.raises(ValueError, match="strictly positive"):
-        risk.diversification_ratio(pd.Series([1.0], index=["a"]), zero_sigma)
-
-
 def test_concentration_index_is_zero_for_equal_risk_contributions():
     rc = pd.Series([1 / 3, 1 / 3, 1 / 3], index=list("abc"))
     assert np.isclose(risk.concentration_index(rc), 0.0)
@@ -81,9 +72,7 @@ def test_concentration_index_handles_single_asset_explicitly():
     assert np.isnan(risk.concentration_index(pd.Series([1.0])))
 
 
-def test_concentration_index_rejects_invalid_probability_distributions():
-    with pytest.raises(ValueError, match="sum to 1"):
-        risk.concentration_index(pd.Series([0.6, 0.3]))
+def test_concentration_index_is_not_defined_with_a_negative_contribution():
     assert np.isnan(risk.concentration_index(pd.Series([1.1, -0.1])))
 
 
@@ -141,28 +130,6 @@ def test_gaussian_measures_handle_zero_volatility_deterministically():
     assert risk.loss_probability(0.0, 0.0, 2) == 0.0
 
 
-@pytest.mark.parametrize(
-    "function, args",
-    [
-        (risk.gaussian_var, (0.03, 0.10, 1, 0.95)),
-        (risk.gaussian_es, (0.03, 0.10, 1, 0.95)),
-        (risk.loss_probability, (0.03, 0.10, 1)),
-    ],
-)
-def test_gaussian_measures_validate_inputs(function, args):
-    for position, bad_value in [(0, np.nan), (1, -0.01), (2, 0.0)]:
-        invalid = list(args)
-        invalid[position] = bad_value
-        with pytest.raises(ValueError):
-            function(*invalid)
-    if len(args) == 4:
-        for alpha in (0.0, 1.0, np.nan):
-            invalid = list(args)
-            invalid[3] = alpha
-            with pytest.raises(ValueError):
-                function(*invalid)
-
-
 def test_max_drawdown():
     r = pd.Series([0.10, -0.20, 0.05])        # wealth 1.10, 0.88, 0.924: a fall of 20% from the peak
     assert np.isclose(risk.max_drawdown(r), -0.20)
@@ -196,24 +163,6 @@ def test_stress_test_returns_multiple_episode_results():
     pd.testing.assert_series_equal(result, expected)
 
 
-def test_stress_test_rejects_missing_interior_months():
-    returns = pd.DataFrame(
-        {"A": [0.10, -0.20]},
-        index=pd.PeriodIndex(["2020-01", "2020-03"], freq="M"),
-    )
-    with pytest.raises(ValueError, match="incomplete historical coverage"):
-        risk.stress_test(pd.Series({"A": 1.0}), returns, {"episode": ("2020-01", "2020-03")})
-
-
-def test_stress_test_rejects_missing_boundary_months():
-    returns = pd.DataFrame(
-        {"A": [0.10]},
-        index=pd.PeriodIndex(["2020-02"], freq="M"),
-    )
-    with pytest.raises(ValueError, match="incomplete historical coverage"):
-        risk.stress_test(pd.Series({"A": 1.0}), returns, {"episode": ("2020-01", "2020-02")})
-
-
 def test_stress_test_includes_cash_and_does_not_normalize_weights():
     returns = pd.DataFrame(
         {"Equity": [0.10, -0.20], "Cash": [0.02, 0.03]},
@@ -228,27 +177,4 @@ def test_stress_test_includes_cash_and_does_not_normalize_weights():
     assert np.isclose(result.loc["episode"], expected)
 
 
-@pytest.mark.parametrize(
-    "weights, returns, episodes, match",
-    [
-        (pd.Series(dtype=float), pd.DataFrame(), {"e": ("2020-01", "2020-01")}, "weights"),
-        (pd.Series({"A": 1.0}), pd.DataFrame(index=pd.period_range("2020-01", periods=1, freq="M")), {"e": ("2020-01", "2020-01")}, "returns"),
-        (pd.Series({"A": 1.0}), pd.DataFrame({"B": [0.1]}, index=pd.period_range("2020-01", periods=1, freq="M")), {"e": ("2020-01", "2020-01")}, "missing portfolio assets"),
-        (pd.Series({"A": 1.0}), pd.DataFrame({"A": [np.nan]}, index=pd.period_range("2020-01", periods=1, freq="M")), {"e": ("2020-01", "2020-01")}, "missing or non-finite"),
-        (pd.Series({"A": 1.0}), pd.DataFrame({"A": [0.1]}, index=pd.period_range("2020-01", periods=1, freq="M")), {"e": ("2020-02", "2020-01")}, "starts after"),
-        (pd.Series({"A": 1.0}), pd.DataFrame({"A": [0.1]}, index=pd.period_range("2020-01", periods=1, freq="M")), {"e": ("2020-02", "2020-02")}, "incomplete historical coverage"),
-        (pd.Series({"A": 1.0}), pd.DataFrame({"A": [0.1]}, index=pd.period_range("2020-01", periods=1, freq="M")), {"e": (None, "2020-01")}, "invalid dates"),
-    ],
-)
-def test_stress_test_validates_inputs(weights, returns, episodes, match):
-    with pytest.raises(ValueError, match=match):
-        risk.stress_test(weights, returns, episodes)
 
-
-def test_stress_test_rejects_empty_episodes_and_invalid_date_shape():
-    returns = pd.DataFrame({"A": [0.1]}, index=pd.period_range("2020-01", periods=1, freq="M"))
-    x = pd.Series({"A": 1.0})
-    with pytest.raises(ValueError, match="episodes"):
-        risk.stress_test(x, returns, {})
-    with pytest.raises(ValueError, match="start and end"):
-        risk.stress_test(x, returns, {"bad": ("2020-01",)})

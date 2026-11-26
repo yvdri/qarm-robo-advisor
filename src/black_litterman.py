@@ -13,7 +13,7 @@ import numpy as np
 import pandas as pd
 
 from src import optimization, risk
-from src.saa import SECTORS, US_LINE, by_line
+from src.saa import CLASSES, SECTORS, US_LINE, by_line
 
 TAU = 0.05                                                  # any value gives the same result: it cancels out (see omega_from_confidence)
 TE_MAX = {"Conservative": 0.01, "Balanced": 0.02, "Dynamic": 0.03}          # tracking error limit of each profile
@@ -71,7 +71,8 @@ def posterior_returns(implied_mu, cov_matrix, P, Q, omega, tau = TAU):
     if len(Q) == 0:
         return implied_mu
     disequilibrium = Q - P @ implied_mu                                  # gap between what the views say and what the SAA assumes
-    mu_bar = implied_mu + gamma_matrix(tau, cov_matrix) @ P.T @ np.linalg.inv(P @ gamma_matrix(tau, cov_matrix) @ P.T + omega) @ disequilibrium
+    gamma = gamma_matrix(tau, cov_matrix)
+    mu_bar = implied_mu + gamma @ P.T @ np.linalg.inv(P @ gamma @ P.T + omega) @ disequilibrium
     return mu_bar
 
 
@@ -100,7 +101,7 @@ def level(name):
         return "sector"
     if name == PORTFOLIO:
         return "portfolio"
-    return "class" if name in ("Equity", "Gov. Bonds", "Credit", "Alternatives") else "market"
+    return "class" if name in CLASSES else "market"
 
 
 def can_compare(a, b, baskets):
@@ -135,9 +136,9 @@ def assumed_return(a, b, prior, baskets):
 def view_summary(a, b, size, prior, posterior, baskets):
     """Numbers shown under a view: the return of a and b assumed by the SAA, their gap, the gap the view aims at,
     and the gap after Black-Litterman."""
-    return_a, return_b = baskets[a] @ prior, baskets[b] @ prior
-    return {"return_a": return_a, "return_b": return_b, "assumed": return_a - return_b, "target": return_a - return_b + size,
-            "posterior": (baskets[a] - baskets[b]) @ posterior}
+    assumed = assumed_return(a, b, prior, baskets)
+    return {"return_a": baskets[a] @ prior, "return_b": baskets[b] @ prior, "assumed": assumed, "target": assumed + size,
+            "posterior": assumed_return(a, b, posterior, baskets)}
 
 
 def views_from_specs(specs, baskets, momentum_confidence = None, R = None):
@@ -147,7 +148,7 @@ def views_from_specs(specs, baskets, momentum_confidence = None, R = None):
     if a confidence is given for it.
     """
     views = [make_view(spec["a"], spec["b"], spec["size"], spec["confidence"], baskets) for spec in specs
-             if spec["b"] is not None and can_compare(spec["a"], spec["b"], baskets)]
+             if can_compare(spec["a"], spec["b"], baskets)]
     if momentum_confidence is not None:
         views.append(momentum_view(R, baskets, confidence = momentum_confidence))
     return views
@@ -219,15 +220,15 @@ def build_taa(saa_result, profile, views, te_max = None):
     weights_held = pd.DataFrame({"SAA": x0, "With views": optimized_weights}, index = lines)
     risk_held = pd.DataFrame({"SAA": risk.risk_contributions(x0, cov_matrix), "With views": risk.risk_contributions(optimized_weights, cov_matrix)}, index = lines)
     returns_held = pd.DataFrame({"Prior": implied_mu, "Posterior": mu_bar}, index = lines)
-    us = view_baskets(saa_result)[US_LINE]                               # the S&P 500 basket of the sectors
+    us = saa_result["us_weights"][SECTORS]                               # the S&P 500 weights of the sectors
     returns = returns_held.drop(index = SECTORS)
-    returns.loc[US_LINE] = us @ returns_held
-    shown = list(by_line(weights_held.T).columns)                        # markets shown, US Large Cap first
+    returns.loc[US_LINE] = us @ returns_held.loc[SECTORS] / us.sum()
+    weights = by_line(weights_held.T).T                                  # markets shown, US Large Cap first
 
     return {
-        "weights": by_line(weights_held.T).T,
+        "weights": weights,
         "risk": by_line(risk_held.T).T,
-        "returns": returns.loc[shown],
+        "returns": returns.loc[weights.index],
         "sectors": pd.concat([weights_held.loc[SECTORS], returns_held.loc[SECTORS]], axis = 1),
         "weights_held": weights_held, "returns_held": returns_held,
         "views": pd.DataFrame({"view": [view.label for view in used], "prior": P @ implied_mu, "target": Q,

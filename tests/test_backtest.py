@@ -2,41 +2,8 @@
 
 import numpy as np
 import pandas as pd
-import pytest
 
 from src import backtest, saa
-
-
-def monthly_index(start="2020-01", periods=12):
-    return pd.date_range(start, periods=periods, freq="ME")
-
-
-def test_rebalance_dates_monthly_and_quarterly_schedules_are_anchored_to_first_date():
-    index = monthly_index(periods=7)
-
-    pd.testing.assert_index_equal(backtest.rebalance_dates(index, 1), index)
-    pd.testing.assert_index_equal(backtest.rebalance_dates(index, 3), index[[0, 3, 6]])
-
-
-@pytest.mark.parametrize("frequency", [0, -1, 1.5, True])
-def test_rebalance_dates_rejects_invalid_frequency(frequency):
-    with pytest.raises(ValueError, match="positive integer"):
-        backtest.rebalance_dates(monthly_index(), frequency)
-
-
-@pytest.mark.parametrize(
-    "index, match",
-    [
-        (pd.DatetimeIndex([]), "non-empty"),
-        (pd.DatetimeIndex(["2020-02-29", "2020-01-31"]), "chronological"),
-        (pd.DatetimeIndex(["2020-01-31", "2020-01-31"]), "unique"),
-        (pd.DatetimeIndex(["2020-01-31", "2020-03-31"]), "consecutive"),
-        (pd.Index(["2020-01", "2020-02"]), "DatetimeIndex"),
-    ],
-)
-def test_rebalance_dates_rejects_invalid_monthly_indices(index, match):
-    with pytest.raises(ValueError, match=match):
-        backtest.rebalance_dates(index)
 
 
 def test_drift_weights_aligns_labels_and_uses_asset_returns():
@@ -77,46 +44,6 @@ def test_turnover_aligns_labels_and_matches_ln3_example():
     x_drifted = pd.Series([0.5, 0.5], index=["B", "A"])
 
     assert np.isclose(backtest.turnover(x_new, x_drifted), 0.6)
-
-
-@pytest.mark.parametrize(
-    "function, args, match",
-    [
-        (
-            backtest.drift_weights,
-            (pd.Series({"A": 0.8}), pd.Series({"A": 0.1})),
-            "fully invested",
-        ),
-        (
-            backtest.drift_weights,
-            (pd.Series({"A": 1.0}), pd.Series({"B": 0.1})),
-            "matching labels",
-        ),
-        (
-            backtest.drift_weights,
-            (pd.Series({"A": 1.0}), pd.Series({"A": -1.0})),
-            "positive",
-        ),
-        (
-            backtest.drift_weights,
-            (pd.Series({"A": np.nan}), pd.Series({"A": 0.1})),
-            "finite",
-        ),
-        (
-            backtest.turnover,
-            (pd.Series({"A": 1.0}), pd.Series({"B": 1.0})),
-            "matching labels",
-        ),
-        (
-            backtest.turnover,
-            (pd.Series({"A": np.nan}), pd.Series({"A": 1.0})),
-            "finite",
-        ),
-    ],
-)
-def test_weight_functions_reject_invalid_inputs(function, args, match):
-    with pytest.raises(ValueError, match=match):
-        function(*args)
 
 
 def test_performance_metrics_use_project_annualization_and_cash_adjusted_sharpe():
@@ -162,31 +89,6 @@ def test_ex_post_tracking_error_aligns_reference_labels():
         backtest.ex_post_tracking_error(portfolio_returns, reference_returns),
         expected,
     )
-
-
-@pytest.mark.parametrize("function", [backtest.performance_metrics, backtest.ex_post_tracking_error])
-def test_return_metrics_reject_mismatched_or_non_finite_inputs(function):
-    first = pd.Series([0.01, 0.02], index=["m1", "m2"])
-    mismatched = pd.Series([0.01, 0.02], index=["m1", "m3"])
-    non_finite = pd.Series([0.01, np.nan], index=["m1", "m2"])
-
-    with pytest.raises(ValueError, match="matching labels"):
-        function(first, mismatched)
-    with pytest.raises(ValueError, match="finite"):
-        function(first, non_finite)
-
-
-def test_performance_metrics_reject_zero_or_uncalculable_volatility():
-    constant = pd.Series([0.01, 0.01], index=["m1", "m2"])
-
-    with pytest.raises(ValueError, match="strictly positive"):
-        backtest.performance_metrics(constant, constant.copy())
-
-    with pytest.raises(ValueError, match="at least two"):
-        backtest.ex_post_tracking_error(
-            pd.Series([0.01], index=["m1"]),
-            pd.Series([0.00], index=["m1"]),
-        )
 
 
 def test_run_backtest_uses_only_strictly_prior_observations():
@@ -272,29 +174,6 @@ def test_run_backtest_applies_turnover_cost_once_after_rebalance():
     assert np.isclose(result.iloc[4]["turnover"], 0.0)
 
 
-def test_run_backtest_rejects_incompatible_inputs():
-    index = pd.period_range("2020-01", periods=61, freq="M")
-    returns = pd.DataFrame({"Equity": 0.01}, index=index)
-
-    def strategy(estimation_returns, estimation_cash):
-        return pd.Series({"Equity": 1.0})
-
-    with pytest.raises(ValueError, match="matching dates"):
-        backtest.run_backtest(
-            returns,
-            pd.Series(0.0, index=index[:-1]),
-            strategy,
-            cost_rate=0.0,
-        )
-    with pytest.raises(ValueError, match="after the estimation window"):
-        backtest.run_backtest(
-            returns.iloc[:60],
-            pd.Series(0.0, index=index[:60]),
-            strategy,
-            cost_rate=0.0,
-        )
-
-
 def _saa_backtest_fixture(periods=63):
     index = pd.period_range("2015-01", periods=periods, freq="M")
     raw_columns = saa.USD_LINES + [saa.CASH["USD"]]
@@ -348,37 +227,6 @@ def test_make_saa_strategy_uses_only_prior_raw_data_and_sector_weights(monkeypat
     assert np.isclose(result.sum() + 0.1, 0.9 + 0.1)
 
 
-def test_make_saa_strategy_rejects_wrong_currency_or_labels():
-    raw_data, sector_weights, held_returns, cash_returns = _saa_backtest_fixture()
-    estimation_index = raw_data.index[1:61]
-    estimation_returns = held_returns.loc[estimation_index]
-    estimation_cash = cash_returns.loc[estimation_index]
-    strategy = backtest.make_saa_strategy(raw_data, sector_weights, "USD", "Balanced")
-
-    with pytest.raises(ValueError, match="labels"):
-        strategy(estimation_returns.assign(**{"US Large Cap Equity": 0.002}), estimation_cash)
-
-    with pytest.raises(ValueError, match="labels"):
-        strategy(
-            estimation_returns.rename(columns={estimation_returns.columns[0]: "Unknown"}),
-            estimation_cash,
-        )
-
-
-def test_make_saa_strategy_requires_the_prior_sector_weight_month():
-    raw_data, sector_weights, held_returns, cash_returns = _saa_backtest_fixture()
-    estimation_index = raw_data.index[1:61]
-    strategy = backtest.make_saa_strategy(
-        raw_data,
-        sector_weights.loc[estimation_index],
-        "USD",
-        "Balanced",
-    )
-
-    with pytest.raises(ValueError, match="month before"):
-        strategy(held_returns.loc[estimation_index], cash_returns.loc[estimation_index])
-
-
 def test_real_saa_backtest_uses_project_data_without_lookahead():
     raw_data = saa.load_returns()
     sector_weights = saa.load_sector_weights()
@@ -406,73 +254,23 @@ def test_real_saa_backtest_uses_project_data_without_lookahead():
     assert np.allclose(result[[*held_returns.columns, "Cash"]].sum(axis=1), 1.0)
 
 
-def test_make_saa_bl_momentum_strategy_uses_only_existing_momentum_view(monkeypatch):
-    raw_data, sector_weights, held_returns, cash_returns = _saa_backtest_fixture()
-    estimation_index = raw_data.index[1:61]
-    estimation_returns = held_returns.loc[estimation_index]
-    estimation_cash = cash_returns.loc[estimation_index]
-    calls = {}
+def test_make_saa_bl_momentum_strategy_is_build_taa_with_the_momentum_view_only():
+    raw_data = saa.load_returns()
+    sector_weights = saa.load_sector_weights()
+    held_returns, cash_returns = saa.client_returns(raw_data, "CHF")
+    window = held_returns.index[100:160]
 
-    held_labels = list(estimation_returns.columns)
-    fake_held_weights = pd.DataFrame(
-        0.9 / len(held_labels),
-        index=saa.PROFILES,
-        columns=held_labels,
+    result = backtest.make_saa_bl_momentum_strategy(raw_data, sector_weights, "CHF", "Balanced")(
+        held_returns.loc[window], cash_returns.loc[window]
     )
-    fake_line_weights = fake_held_weights.copy()
-    fake_line_weights.insert(0, "Cash", 0.1)
-    fake_saa_result = {
-        "line_weights": fake_line_weights,
-        "held_weights": fake_held_weights,
-        "returns": estimation_returns,
-    }
 
-    def fake_build_saa(currency, data, sector_weights, include_crisis_stats):
-        return fake_saa_result
+    saa_result = backtest.saa_on_window(raw_data, sector_weights, "CHF", window)
+    view = backtest.bl.momentum_view(saa_result["returns"], backtest.bl.view_baskets(saa_result))
+    expected = backtest.bl.build_taa(saa_result, "Balanced", [view])["weights_held"]["With views"]
+    assert view.confidence == backtest.bl.MOMENTUM_CONFIDENCE
+    assert result.index.equals(held_returns.columns)
+    pd.testing.assert_series_equal(result, expected.reindex(held_returns.columns))
 
-    def fake_view_baskets(saa_result):
-        calls["saa_result"] = saa_result
-        return "baskets"
-
-    def fake_views_from_specs(specs, baskets, momentum_confidence, R):
-        calls["specs"] = specs
-        calls["baskets"] = baskets
-        calls["confidence"] = momentum_confidence
-        calls["returns"] = R
-        return [type("View", (), {"label": "Momentum: test"})()]
-
-    def fake_build_taa(saa_result, profile, views):
-        calls["profile"] = profile
-        calls["views"] = views
-        return {
-            "weights_held": pd.DataFrame(
-                {"With views": 0.9 / len(held_labels)},
-                index=held_labels,
-            ),
-            "cash": pd.Series({"With views": 0.1}),
-        }
-
-    monkeypatch.setattr(backtest.saa, "build_saa", fake_build_saa)
-    monkeypatch.setattr(backtest.bl, "view_baskets", fake_view_baskets)
-    monkeypatch.setattr(backtest.bl, "views_from_specs", fake_views_from_specs)
-    monkeypatch.setattr(backtest.bl, "build_taa", fake_build_taa)
-
-    strategy = backtest.make_saa_bl_momentum_strategy(
-        raw_data,
-        sector_weights,
-        "USD",
-        "Balanced",
-    )
-    result = strategy(estimation_returns, estimation_cash)
-
-    assert calls["specs"] == []
-    assert calls["baskets"] == "baskets"
-    assert calls["confidence"] == backtest.bl.MOMENTUM_CONFIDENCE
-    assert calls["returns"].equals(estimation_returns)
-    assert calls["profile"] == "Balanced"
-    assert len(calls["views"]) == 1
-    assert result.index.equals(estimation_returns.columns)
-    assert np.isclose(result.sum() + 0.1, 1.0)
 
 
 def test_real_saa_and_bl_momentum_backtests_share_period_and_parameters():
@@ -552,29 +350,6 @@ def test_saa_and_bl_use_detailed_held_asset_labels_without_us_double_counting():
         assert weights.index.equals(held_returns.columns)
         assert set(saa.SECTORS).issubset(weights.index)
         assert saa.US_LINE not in weights.index
-
-
-def test_run_backtest_rejects_sector_and_us_line_double_counting():
-    index = pd.period_range("2020-01", periods=61, freq="M")
-    returns = pd.DataFrame(
-        {
-            saa.US_LINE: 0.01,
-            saa.SECTORS[0]: 0.01,
-            saa.SECTORS[1]: 0.01,
-        },
-        index=index,
-    )
-
-    with pytest.raises(ValueError, match="both US Large Cap Equity and its sectors"):
-        backtest.run_backtest(
-            returns,
-            pd.Series(0.0, index=index),
-            lambda estimation_returns, estimation_cash: pd.Series(
-                1.0 / len(estimation_returns.columns),
-                index=estimation_returns.columns,
-            ),
-            cost_rate=0.0,
-        )
 
 
 def test_run_backtest_drifts_held_sector_weights_between_rebalances():

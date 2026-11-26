@@ -33,7 +33,11 @@ def add_this_view(at):
 def test_views_page_adds_a_view_and_shows_its_effect():
     at = run_page("2_Views.py")
     assert not at.metric                                         # no view yet: nothing to show
-    add_this_view(at)                                            # the builder starts with Emerging Markets against US Large Cap
+    add_this_view(at)                                            # the builder starts with Equity against Gov. Bonds
+    assert not at.exception
+    assert len(at.session_state["view_specs"]) == 1
+    assert not at.metric                                         # the figures are on the second screen
+    at = [button for button in at.button if button.label == "Review portfolio impact →"][0].click().run()
     assert not at.exception
     assert [metric.label for metric in at.metric] == ["Expected return", "Tracking error", "Information ratio", "Volatility"]   # no cash: it is the one of the SAA
     tracking_error = float(at.metric[1].value.strip("%")) / 100
@@ -77,7 +81,7 @@ def test_the_other_market_is_of_the_same_level():
     at.selectbox(key="new_a").set_value("US Information Technology Sector").run()
     assert not at.exception
     options = at.selectbox(key="new_b").options
-    assert len(options) == 11 and portfolio in options and all("Sector (S&P 500)" in option for option in options if option != portfolio)
+    assert len(options) == 11 and portfolio in options and all(option.endswith("Sector (S&P 500)") for option in options if option != portfolio)
     at.selectbox(key="new_a").set_value(portfolio).run()
     assert not at.exception
     assert len(at.selectbox(key="new_b").options) == 12 + 4 + 11           # everything but the portfolio itself
@@ -100,7 +104,7 @@ def test_views_page_refuses_a_sixth_view():
     specs = [{"id": i, "a": a, "b": b, "size": 0.02, "confidence": 0.5} for i, (a, b) in enumerate(pairs, start=1)]
     at = run_page("2_Views.py", view_specs=specs)
     assert len(at.session_state["view_specs"]) == 5
-    at.selectbox(key="new_a").set_value("Japan Equity")
+    at.selectbox(key="new_a").set_value("Japan Equity").run()   # the choices of b depend on a
     at.selectbox(key="new_b").set_value("Europe Equity")
     add_this_view(at)
     assert len(at.session_state["view_specs"]) == 5
@@ -111,7 +115,8 @@ def test_portfolio_page_shows_the_portfolio_with_views():
     specs = [{"id": 1, "a": "Emerging Markets Equity", "b": "US Large Cap Equity", "size": 0.02, "confidence": 0.5}]
     at = run_page("3_Portfolio.py", view_specs=specs)
     assert not at.exception
-    assert [subheader.value for subheader in at.subheader][:2] == ["Balanced portfolio in CHF", "Holdings"]   # one portfolio, SAA and views together
+    assert at.title[0].value == "Meet your portfolio."
+    assert at.subheader[0].value == "Where the capital goes, and where the risk comes from"   # one portfolio, SAA and views together
     assert [metric.label for metric in at.metric][:4] == ["Expected return", "Tracking error", "Information ratio", "Volatility"]
     assert not [button for button in at.button if button.label == "Add my views →"]
 
@@ -121,12 +126,37 @@ def test_portfolio_page_without_views_is_the_saa():
     assert not at.exception
     assert "Tracking error" not in [metric.label for metric in at.metric]
     assert [button for button in at.button if button.label == "Add my views →"]
-    assert [subheader.value for subheader in at.subheader][:2] == ["Balanced portfolio in CHF", "Holdings"]
+    assert at.subheader[0].value == "Where the capital goes, and where the risk comes from"
 
 
 def test_a_sector_view_shows_the_detail_of_us_large_cap_on_the_portfolio_page_only():
     specs = [{"id": 1, "a": "US Information Technology Sector", "b": "US Health Care Sector", "size": 0.02, "confidence": 0.5}]
-    portfolio, views = run_page("3_Portfolio.py", view_specs=specs), run_page("2_Views.py", view_specs=specs)
+    portfolio, views = run_page("3_Portfolio.py", view_specs=specs, portfolio_screen=1), run_page("2_Views.py", view_specs=specs)
     assert not portfolio.exception and not views.exception
+    assert "S&P 500 sector allocation" in [subheader.value for subheader in portfolio.subheader]
     assert any("Inside US Large Cap" in markdown.value for markdown in portfolio.markdown)
     assert not any("Inside US Large Cap" in markdown.value for markdown in views.markdown)
+
+
+SPECS = [{"id": 1, "a": "US Information Technology Sector", "b": "US Health Care Sector", "size": 0.04, "confidence": 0.8}]
+
+
+@pytest.mark.parametrize("currency", ["USD", "CHF"])
+@pytest.mark.parametrize("screen", [0, 1, 2])
+def test_every_screen_of_the_portfolio_page_runs(currency, screen):
+    assert not run_page("3_Portfolio.py", currency=currency, view_specs=SPECS, portfolio_screen=screen).exception
+
+
+@pytest.mark.parametrize("tab", ["Risk analysis", "Diversification", "Stress tests", "Backtest"])
+def test_every_tab_of_the_analyses_page_runs(tab):
+    at = run_page("4_Analyses.py", view_specs=SPECS, analysis_tab=tab)
+    assert not at.exception
+
+
+def test_pages_without_a_profile_send_the_client_to_the_questionnaire():
+    for name in ["2_Views.py", "3_Portfolio.py", "4_Analyses.py"]:
+        at = AppTest.from_file(str(PAGES / name), default_timeout=120)
+        at.session_state["profile"] = "Balanced"                 # no currency yet
+        at.run()
+        assert not at.exception, name
+        assert at.info, name

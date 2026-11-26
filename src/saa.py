@@ -81,7 +81,11 @@ def QP(y, sigma, b):
 def risk_budgeting(sigma, b):
     sigma, b = np.asarray(sigma), np.asarray(b)
     res = minimize(QP, np.ones(len(b)) / len(b), args=(sigma, b), bounds=[(1e-10, None)] * len(b), tol=1e-14)
-    return res.x / res.x.sum()
+    x = res.x / res.x.sum()
+    rc = x * (sigma @ x) / (x @ sigma @ x)                     # check the result itself: the solver can stop at machine precision
+    if np.abs(rc - b / b.sum()).max() > 1e-4:                  # and still say "abnormal"
+        raise RuntimeError(f"Risk budgeting did not reach the budgets: {res.message}")
+    return x
 
 
 # Matrix A: weight of each line inside its class

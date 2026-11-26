@@ -3,12 +3,12 @@
 -r requirements.txt
 
 # Tests (tests/)
-pytest
+pytest==9.2.0
 
 # Raw data: reading the Datastream workbook (scripts/build_clean_data.py)
-openpyxl
+openpyxl==3.1.5
 
 # Notebooks (notebooks/)
-jupyter
-matplotlib
-seaborn
+jupyter==1.1.1
+matplotlib==3.11.2
+seaborn==0.13.2

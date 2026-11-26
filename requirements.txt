@@ -1,12 +1,13 @@
 # What the deployed site needs to run. Everything we only use to work on the project
 # (tests, notebooks, data scripts) is in requirements-dev.txt.
+# Versions are pinned: the ones the app and the tests were checked with (Python 3.11). Change them together.
 
 # Web app
-streamlit
-plotly
+streamlit==1.67.0
+plotly==7.1.0
 
 # Quantitative engine
-numpy
-pandas
-scipy
-PyPortfolioOpt   # Ledoit-Wolf shrinkage (constant correlation), see docs/METHODOLOGY.md section 0
+numpy==2.4.6
+pandas==3.1.1
+scipy==1.17.1
+PyPortfolioOpt==1.6.0   # Ledoit-Wolf shrinkage (constant correlation), see docs/METHODOLOGY.md section 0
