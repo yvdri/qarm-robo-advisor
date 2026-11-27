@@ -1,6 +1,6 @@
-"""SAA by risk budgeting with a target volatility: same steps as notebooks/03_saa.ipynb (see it for the explanations).
+"""SAA by risk budgeting with a maximum volatility: same steps as notebooks/03_saa.ipynb (see it for the explanations).
 
-Fixed risk budgets on 4 asset classes per profile (LN5), cash to reach the target volatility. The 11 S&P 500 sectors
+Fixed risk budgets on 4 asset classes per profile (LN5), cash to bring the volatility down to the maximum of the profile. The 11 S&P 500 sectors
 are held, but every result shows them as one line "US Large Cap Equity". All figures are annualised.
 """
 
@@ -38,7 +38,8 @@ EQUITY_CAPS = pd.Series({US_LINE: 0.6463 * ACWI_CAP, "Europe Equity": 13_716_143
                          "Emerging Markets Equity": 11_288_377.65,
                          "US Small Cap Equity": 0.6351 * ACWI_IMI_CAP - 0.6463 * ACWI_CAP})
 
-# Risk budgets of each profile (share of the risk of each class), weights set by hand, target volatilities
+# Risk budgets of each profile (share of the risk of each class), weights set by hand, and maximum volatilities: cash is
+# added to stay at the maximum; if the portfolio fully invested is below it, there is no cash (no leverage)
 BUDGETS = pd.DataFrame([[0.45, 0.20, 0.25, 0.10],
                         [0.70, 0.05, 0.15, 0.10],
                         [0.90, np.nan, 0.04, 0.06]], index=PROFILES, columns=CLASSES)
@@ -171,7 +172,7 @@ def build_saa(cur, data=None, sector_weights=None, include_crisis_stats=True):
     stats = pd.DataFrame(stats_data)
 
     return {
-        "weights": W, "line_weights": line_w, "target_vol": TARGET_VOL.copy(), "budgets": BUDGETS.copy(),
+        "weights": W, "line_weights": line_w, "target_vol": TARGET_VOL.copy(),
         "class_vol": pd.Series(np.sqrt(np.diag(cov_matrix)), index=CLASSES),
         "risk_classes": risk_classes, "risk_lines": risk_lines, "stats": stats, "history": history,
         "line_class": pd.concat([pd.Series({"Cash": "Cash"}), A.idxmax(axis=1)]),

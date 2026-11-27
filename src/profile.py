@@ -49,10 +49,6 @@ QUESTIONS = {
     },
 }
 
-# Answer to the "horizon" question -> horizon used by the analyses (probability of loss)
-HORIZONS = {"In less than 3 years": "Short", "In 3 to 7 years": "Medium", "In more than 7 years": "Long"}
-
-
 def score(answers, part):
     """Score between 0 and 1 for one part: points obtained / maximum points of that part."""
     ids = [q for q, spec in QUESTIONS.items() if spec["part"] == part]

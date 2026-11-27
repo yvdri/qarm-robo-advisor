@@ -141,17 +141,13 @@ def view_summary(a, b, size, prior, posterior, baskets):
             "posterior": assumed_return(a, b, posterior, baskets)}
 
 
-def views_from_specs(specs, baskets, momentum_confidence = None, R = None):
+def views_from_specs(specs, baskets):
     """Translates what the page stored (one dictionary per view) into cards.
 
-    A view on a line the client doesn't hold (Swiss bonds for a USD client) is dropped. A momentum view is added
-    if a confidence is given for it.
+    A view on a line the client doesn't hold (Swiss bonds for a USD client) is dropped.
     """
-    views = [make_view(spec["a"], spec["b"], spec["size"], spec["confidence"], baskets) for spec in specs
-             if can_compare(spec["a"], spec["b"], baskets)]
-    if momentum_confidence is not None:
-        views.append(momentum_view(R, baskets, confidence = momentum_confidence))
-    return views
+    return [make_view(spec["a"], spec["b"], spec["size"], spec["confidence"], baskets) for spec in specs
+            if can_compare(spec["a"], spec["b"], baskets)]
 
 
 def build_views(views, lines, implied_mu):
@@ -239,6 +235,6 @@ def build_taa(saa_result, profile, views, te_max = None):
         "vol": pd.Series({"SAA": np.sqrt(x0 @ cov_matrix @ x0), "With views": np.sqrt(optimized_weights @ cov_matrix @ optimized_weights)}),
         "target_vol": saa_result["target_vol"][profile],
         "te": optimization.tracking_error(optimized_weights, x0, cov_matrix), "te_max": te_max,
-        "SR_x0": SR_x0, "implied_phi": implied_phi,
+        "SR_x0": SR_x0,
         "metrics": optimization.active_metrics(optimized_weights, x0, mu_bar, cov_matrix, rf),
     }

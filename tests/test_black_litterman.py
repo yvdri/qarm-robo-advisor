@@ -228,13 +228,6 @@ def test_views_from_specs_drops_the_views_that_do_not_apply_to_the_client():
     assert len(views) == 1 and views[0].label.startswith("Gold beats")
 
 
-def test_views_from_specs_adds_the_momentum_view_on_request(saa_result):
-    baskets = bl.view_baskets(saa_result)
-    assert bl.views_from_specs([], baskets) == []
-    views = bl.views_from_specs([], baskets, 0.4, saa_result["returns"])
-    assert len(views) == 1 and views[0].label.startswith("Momentum") and views[0].confidence == 0.4
-
-
 def test_momentum_skips_the_most_recent_month(saa_result):
     """The return of the most recent month is not used."""
     R = saa_result["returns"].copy()

@@ -109,7 +109,6 @@ if step < N:
     st.stop()
 
 recommended, by_capacity, by_tolerance = profile.recommended_profile(answers)
-st.session_state["horizon"] = profile.HORIZONS[answers["horizon"]]
 
 st.markdown('<div class="result">', unsafe_allow_html=True)
 progress_segments(step)
