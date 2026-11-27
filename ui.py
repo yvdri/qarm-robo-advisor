@@ -63,16 +63,21 @@ PLOTLY_CONFIG = {"displayModeBar": False}   # no zoom / pan toolbar on the chart
 
 
 # ---- Calls to the engine, cached and shared by the pages ----------------------------------------
-@st.cache_data
-def get_saa(currency):
-    """SAA of the three profiles for one currency (computed once, then kept in cache)."""
-    return saa.build_saa(currency)
+def exclusions():
+    """Lines the client excluded on the Profile page, as a sorted tuple (a key for the cache)."""
+    return tuple(sorted(st.session_state.get("exclusions", [])))
 
 
 @st.cache_data
-def get_taa(currency, profile, views):
+def get_saa(currency, exclude=()):
+    """SAA of the three profiles for one currency and one set of exclusions (computed once, then kept in cache)."""
+    return saa.build_saa(currency, exclude=exclude)
+
+
+@st.cache_data
+def get_taa(currency, profile, views, exclude=()):
     """Final portfolio with the views of the client (computed once for each set of views, then kept in cache)."""
-    return bl.build_taa(get_saa(currency), profile, list(views))
+    return bl.build_taa(get_saa(currency, exclude), profile, list(views))
 
 
 def client_views(res):

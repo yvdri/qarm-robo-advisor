@@ -225,3 +225,14 @@ def test_momentum_skips_the_most_recent_month(saa_result):
     before = bl.momentum_12_1(R)
     R.iloc[-1] = R.iloc[-1] + 0.5
     assert np.allclose(bl.momentum_12_1(R), before)
+
+
+def test_an_excluded_line_cannot_be_bought_by_a_view():
+    """The excluded lines are not offered, and the momentum view only ranks the markets that can be chosen."""
+    res = saa.build_saa("USD", exclude=["US Energy Sector", "Gold"])
+    baskets = bl.view_baskets(res, "Balanced")
+    assert "Gold" not in baskets.columns and "US Energy Sector" not in baskets.columns
+    view = bl.momentum_view(res["returns"], baskets)
+    assert all(name not in ("Gold", "US Energy Sector") for name, _ in view.weights)
+    taa = bl.build_taa(res, "Balanced", [view])
+    assert np.allclose(taa["weights_held"].loc[["Gold", "US Energy Sector"]], 0)

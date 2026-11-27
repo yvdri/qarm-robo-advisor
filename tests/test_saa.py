@@ -164,3 +164,33 @@ def test_the_lines_held_add_up_to_the_lines_shown(cur):
     x = held.loc["Balanced", res["S_held"].columns].values
     y = res["line_weights"].loc["Balanced", res["S_lines"].columns].values
     assert np.isclose(x @ res["S_held"].values @ x, y @ res["S_lines"].values @ y)
+
+
+EXCLUDED = ["US Energy Sector", "Emerging Markets Equity", "Gold", "US High Yield Bonds"]
+
+
+@pytest.mark.parametrize("cur", saa.CURRENCIES)
+def test_excluded_lines_get_no_weight_and_the_budgets_stay(cur):
+    """An excluded line gets 0, its class keeps its share of the risk, and the weights still add up to 1."""
+    res = saa.build_saa(cur, exclude=EXCLUDED)
+    held = res["held_weights"]
+    assert np.allclose(held[EXCLUDED], 0)
+    assert np.allclose(held.sum(axis=1), 1)
+    assert np.allclose(res["risk_classes"], saa.BUDGETS, atol=1e-6)
+
+
+def test_the_weight_of_an_excluded_line_stays_in_its_class():
+    """Without energy, the US line keeps its share of equity and the other sectors share the weight of energy (S&P 500
+    weights); without gold, commodities and real estate carry the same risk in the alternatives."""
+    base, res = saa.build_saa("USD"), saa.build_saa("USD", exclude=["US Energy Sector", "Gold"])
+    assert np.allclose(base["A"].loc[saa.US_LINE, "Equity"], res["A"].loc[saa.US_LINE, "Equity"])
+    assert np.isclose(res["us_weights"]["US Energy Sector"], 0) and np.isclose(res["us_weights"].sum(), 1)
+    w = res["A"].loc[["Commodities", "Global Real Estate"], "Alternatives"]
+    S = res["S_lines"].loc[w.index, w.index]
+    assert np.isclose(w.sum(), 1) and np.allclose(risk.risk_contributions(w.values, S.values), 0.5, atol=1e-6)
+
+
+def test_some_exclusions_are_refused():
+    for exclude in [["US Treasuries 7-10Y"], saa.SECTORS, saa.ALTERNATIVES]:
+        with pytest.raises(ValueError):
+            saa.build_saa("USD", exclude=exclude)

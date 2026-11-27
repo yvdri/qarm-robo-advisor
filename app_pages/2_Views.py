@@ -104,7 +104,7 @@ screen = st.session_state.setdefault("views_screen", 0)
 st.session_state.setdefault("editing_view_id", None)
 st.session_state.setdefault("view_specs", [])
 
-res = ui.get_saa(currency)
+res = ui.get_saa(currency, ui.exclusions())
 baskets = bl.view_baskets(res, profile)
 classes = list(res["A"].columns)
 lines = list(res["A"].index)
@@ -140,7 +140,7 @@ if screen == 0:
         a = st.selectbox("I expect", all_choices, key="new_a", format_func=_choice_label)
         b_choices = [name for name in all_choices if name != a and bl.can_compare(a, name, baskets)]
         b = st.selectbox("to outperform", b_choices, key="new_b", format_func=_choice_label)
-        prior = ui.get_taa(currency, profile, ())['returns_held']['Prior']
+        prior = ui.get_taa(currency, profile, (), ui.exclusions())['returns_held']['Prior']
         assumed = bl.assumed_return(a, b, prior, baskets)
         st.markdown(f"**Initial annual return gap**  \n<span style='font-size:1.35rem;color:{ui.TEXT};'>{assumed:+.2%}</span>", unsafe_allow_html=True)
         st.caption("Strength is the additional annual return you expect on top of this initial gap.")
@@ -193,7 +193,7 @@ if screen == 0:
                 summary_slots.append((spec, slot))
 
         views = ui.client_views(res)
-        taa = ui.get_taa(currency, profile, tuple(views))
+        taa = ui.get_taa(currency, profile, tuple(views), ui.exclusions())
         prior = taa["returns_held"]["Prior"]
         posterior = taa["returns_held"]["Posterior"]
         for spec, slot in summary_slots:
@@ -215,7 +215,7 @@ if screen == 0:
 
 else:
     views = ui.client_views(res)
-    taa = ui.get_taa(currency, profile, tuple(views))
+    taa = ui.get_taa(currency, profile, tuple(views), ui.exclusions())
     st.subheader("Portfolio impact")
     if not any(view.confidence > 0 for view in views):
         st.info("No view yet: your portfolio stays exactly your strategic allocation.")

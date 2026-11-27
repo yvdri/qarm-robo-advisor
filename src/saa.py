@@ -28,6 +28,9 @@ SECTORS = ["US Energy Sector", "US Materials Sector", "US Industrials Sector", "
 ALTERNATIVES = ["Gold", "Commodities", "Global Real Estate"]
 USD_LINES = SECTORS + ["Europe Equity", "Japan Equity", "Emerging Markets Equity", "US Small Cap Equity",
                        "US Treasuries 7-10Y", "US IG Corporate Bonds", "US High Yield Bonds"] + ALTERNATIVES
+# Lines a client can exclude: the weight of an excluded line goes to the other lines of its class, the budgets stay
+EXCLUDABLE = SECTORS + ["Europe Equity", "Japan Equity", "Emerging Markets Equity", "US Small Cap Equity",
+                        "US High Yield Bonds"] + ALTERNATIVES
 
 FX = {"CHF": "USD in CHF (FX return)", "EUR": "USD in EUR (FX return)"}
 LOCAL_BONDS = {"CHF": "Swiss Gov Bonds 7-10Y", "EUR": "Euro Gov Bonds 7-10Y"}
@@ -94,18 +97,32 @@ def risk_budgeting(sigma, b):
     return x
 
 
-# Matrix A: weight of each line inside its class
-def class_weights(lines, cur, us_weights, cov_lines):
-    equity = EQUITY_CAPS / EQUITY_CAPS.sum()
+# The exclusions must leave at least one sector and one alternative (the budget of a class needs a line to go to)
+def check_exclusions(exclude):
+    if not set(exclude) <= set(EXCLUDABLE):
+        raise ValueError(f"These lines cannot be excluded: {sorted(set(exclude) - set(EXCLUDABLE))}")
+    if set(SECTORS) <= set(exclude):
+        raise ValueError("Keep at least one S&P 500 sector.")
+    if set(ALTERNATIVES) <= set(exclude):
+        raise ValueError("Keep at least one of gold, commodities and global real estate.")
+
+
+# Matrix A: weight of each line inside its class. An excluded line gets 0 and the others of its class share its weight
+# with the same rule: market caps for equity, the S&P 500 weights inside the US (us_weights already without the
+# excluded sectors), IG alone if high yield is excluded, ERC on the alternatives left
+def class_weights(lines, cur, us_weights, cov_lines, exclude=()):
+    equity = EQUITY_CAPS.drop([m for m in exclude if m in EQUITY_CAPS.index])
+    equity = equity / equity.sum()
     A = pd.DataFrame(0.0, index=lines, columns=CLASSES)
     A.loc[SECTORS, "Equity"] = equity[US_LINE] * us_weights[SECTORS].values
-    A.loc[equity.index[1:], "Equity"] = equity[1:]
+    A.loc[equity.index.drop(US_LINE), "Equity"] = equity.drop(US_LINE)
     if cur == "USD":
         A.loc["US Treasuries 7-10Y", "Gov. Bonds"] = 1.0
     else:
         A.loc[[LOCAL_BONDS[cur], "US Treasuries 7-10Y"], "Gov. Bonds"] = 0.5
-    A.loc[["US IG Corporate Bonds", "US High Yield Bonds"], "Credit"] = [0.80, 0.20]
-    A.loc[ALTERNATIVES, "Alternatives"] = risk_budgeting(cov_lines.loc[ALTERNATIVES, ALTERNATIVES], np.ones(3) / 3)
+    A.loc[["US IG Corporate Bonds", "US High Yield Bonds"], "Credit"] = [1.0, 0.0] if "US High Yield Bonds" in exclude else [0.80, 0.20]
+    alts = [a for a in ALTERNATIVES if a not in exclude]
+    A.loc[alts, "Alternatives"] = risk_budgeting(cov_lines.loc[alts, alts], np.ones(len(alts)) / len(alts))
     return A
 
 
@@ -122,15 +139,21 @@ def history_returns(R, sector_weights):
     return by_line(R).assign(**{US_LINE: (R[SECTORS] * w).sum(axis=1)})
 
 
-def build_saa(cur, data=None, sector_weights=None, include_crisis_stats=True):
+def build_saa(cur, data=None, sector_weights=None, include_crisis_stats=True, exclude=()):
+    exclude = tuple(exclude)
+    check_exclusions(exclude)
     data = load_returns() if data is None else data
     sector_weights = load_sector_weights() if sector_weights is None else sector_weights
+    excluded_sectors = [s for s in SECTORS if s in exclude]
+    if excluded_sectors:                    # the US line becomes the S&P 500 without these sectors
+        sector_weights = sector_weights.assign(**{s: 0.0 for s in excluded_sectors})
+        sector_weights = sector_weights.div(sector_weights.sum(axis=1), axis=0)
     us_weights = sector_weights.iloc[-1]   # today's S&P 500 sector weights
 
     # Lines held (11 sectors), covariance of the lines and of the classes
     R_held, r_cash = client_returns(data, cur)
     cov_held = ledoit_wolf(R_held)
-    A_held = class_weights(R_held.columns, cur, us_weights, cov_held)
+    A_held = class_weights(R_held.columns, cur, us_weights, cov_held, exclude)
     cov_matrix = A_held.T @ cov_held @ A_held
 
     # Lines shown (one US line): G gives the weight of each line held in each line shown
@@ -174,7 +197,7 @@ def build_saa(cur, data=None, sector_weights=None, include_crisis_stats=True):
         "risk_classes": risk_classes, "risk_lines": risk_lines, "stats": stats, "history": history,
         "line_class": A.idxmax(axis=1),
         "S_lines": S_lines, "mu_hat": 12 * R.mean(), "rf": 12 * r_cash.mean(), "A": A, "returns": R,
-        "us_weights": us_weights,
+        "us_weights": us_weights, "exclude": exclude,
         # The same at the level of the lines held (the 11 sectors apart), for the views (Black-Litterman)
         "S_held": cov_held, "A_held": A_held, "held_weights": W @ A_held.T,
     }

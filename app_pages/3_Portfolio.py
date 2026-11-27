@@ -94,10 +94,10 @@ if "profile" not in st.session_state or "currency" not in st.session_state:
 profile = st.session_state["profile"]
 currency = st.session_state["currency"]
 screen = st.session_state.setdefault("portfolio_screen", 0)
-res = ui.get_saa(currency)
+res = ui.get_saa(currency, ui.exclusions())
 stats = res["stats"].loc[profile]
 views = ui.client_views(res)
-taa = ui.get_taa(currency, profile, tuple(views))
+taa = ui.get_taa(currency, profile, tuple(views), ui.exclusions())
 n_views = sum(view.confidence > 0 for view in views)   # a view with a confidence of 0 is ignored by Black-Litterman
 has_views = n_views > 0
 

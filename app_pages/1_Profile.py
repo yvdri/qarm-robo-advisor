@@ -160,6 +160,17 @@ with choice_right:
 st.session_state["profile"] = chosen
 st.session_state["currency"] = currency
 
+excluded = st.multiselect(
+    "Exclude from my portfolio (optional)", saa.EXCLUDABLE, default=st.session_state.get("exclusions", []),
+    help="For example a sector you do not want to finance. The weight of an excluded line goes to the other lines of "
+         "its asset class; the share of the risk taken by each class does not change.",
+)
+try:
+    saa.check_exclusions(excluded)
+    st.session_state["exclusions"] = excluded
+except ValueError as problem:
+    st.error(f"{problem} The previous choice is kept.")
+
 if profile.is_more_aggressive(chosen, recommended):
     st.warning(f"You chose a **{chosen}** profile, riskier than the **{recommended}** profile recommended by the questionnaire. You can keep it, but your portfolio may lose more than you said you could accept.")
 

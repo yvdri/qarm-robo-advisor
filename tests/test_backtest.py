@@ -203,7 +203,7 @@ def test_make_saa_strategy_uses_only_prior_raw_data_and_sector_weights(monkeypat
     fake_line_weights = fake_held_weights.copy()
     fake_line_weights.insert(0, "Cash", 0.1)
 
-    def fake_build_saa(currency, data, sector_weights, include_crisis_stats):
+    def fake_build_saa(currency, data, sector_weights, include_crisis_stats, exclude=()):
         seen["currency"] = currency
         seen["data"] = data.copy()
         seen["sector_weights"] = sector_weights.copy()

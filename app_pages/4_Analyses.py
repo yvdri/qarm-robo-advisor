@@ -22,7 +22,7 @@ currency = st.session_state["currency"]
 
 
 @st.cache_data(show_spinner="Computing the rolling backtests...")
-def get_backtest_results(currency, profile):
+def get_backtest_results(currency, profile, exclude):
     """Run the two client strategies and the 60/40 benchmark consistently."""
     raw_data = saa.load_returns()
     sector_weights = saa.load_sector_weights()
@@ -31,13 +31,13 @@ def get_backtest_results(currency, profile):
     saa_result = backtest.run_backtest(
         held_returns,
         cash_returns,
-        backtest.make_saa_strategy(raw_data, sector_weights, currency, profile),
+        backtest.make_saa_strategy(raw_data, sector_weights, currency, profile, exclude),
         **parameters,
     )
     bl_result = backtest.run_backtest(
         held_returns,
         cash_returns,
-        backtest.make_saa_bl_momentum_strategy(raw_data, sector_weights, currency, profile),
+        backtest.make_saa_bl_momentum_strategy(raw_data, sector_weights, currency, profile, exclude),
         **parameters,
     )
     benchmark_returns, benchmark_cash_returns = backtest.benchmark_returns(raw_data, currency)
@@ -73,9 +73,9 @@ st.markdown(
     unsafe_allow_html=True,
 )
 
-portfolio_saa = ui.get_saa(currency)
+portfolio_saa = ui.get_saa(currency, ui.exclusions())
 portfolio_views = ui.client_views(portfolio_saa)
-portfolio_taa = ui.get_taa(currency, profile, tuple(portfolio_views))
+portfolio_taa = ui.get_taa(currency, profile, tuple(portfolio_views), ui.exclusions())
 
 analysis_tab = st.radio(
     "Portfolio analytics",
@@ -245,7 +245,7 @@ else:
         "Rolling historical backtest using the assets actually held, including the 11 US sectors. "
         "SAA + BL uses systematic 12-1 momentum views only, never your current convictions."
     )
-    saa_result, bl_result, benchmark_result, cash_returns, benchmark_cash_returns, parameters = get_backtest_results(currency, profile)
+    saa_result, bl_result, benchmark_result, cash_returns, benchmark_cash_returns, parameters = get_backtest_results(currency, profile, ui.exclusions())
     period_label = f"{saa_result.index[0]} → {saa_result.index[-1]}"
     st.caption(
         f"Historical period: {period_label} · {parameters['window_months']}-month rolling window · "

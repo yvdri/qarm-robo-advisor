@@ -79,14 +79,17 @@ def view_baskets(saa_result, profile = None):
     """What a view can be about, as baskets: one column per choice, with the weight of each line held inside it.
 
     A class is its lines, US Large Cap is its 11 sectors (S&P 500 weights), a market or a sector is one line.
-    "Portfolio" is the SAA of the profile (only added when the profile is given).
+    "Portfolio" is the SAA of the profile (only added when the profile is given). The lines the client excluded are not
+    offered, so a view can never buy them.
     """
     A_held = saa_result["A_held"]
     held = A_held.index
+    excluded = saa_result["exclude"]
     us = saa_result["us_weights"][SECTORS]
-    markets = pd.DataFrame({name: (held == name).astype(float) for name in saa_result["A"].index if name != US_LINE}, index = held)
+    markets = pd.DataFrame({name: (held == name).astype(float) for name in saa_result["A"].index
+                            if name != US_LINE and name not in excluded}, index = held)
     markets.insert(0, US_LINE, us.reindex(held, fill_value = 0.0) / us.sum())
-    sectors = pd.DataFrame({name: (held == name).astype(float) for name in SECTORS}, index = held)
+    sectors = pd.DataFrame({name: (held == name).astype(float) for name in SECTORS if name not in excluded}, index = held)
     baskets = pd.concat([A_held, markets, sectors], axis = 1)
     if profile is not None:
         baskets[PORTFOLIO] = saa_result["held_weights"].loc[profile, held]
@@ -177,8 +180,11 @@ def momentum_groups(R):
 
 
 def momentum_view(R, baskets, size = MOMENTUM_SIZE, confidence = MOMENTUM_CONFIDENCE):
-    """A ready-made view for a client with no opinion: the best third of the markets beats the worst third."""
-    top, bottom = momentum_groups(R)
+    """A ready-made view for a client with no opinion: the best third of the markets beats the worst third.
+
+    Only the markets that can be chosen (not excluded by the client) are ranked.
+    """
+    top, bottom = momentum_groups(R[[name for name in R.columns if name in baskets.columns]])
     p = baskets[top].mean(axis = 1) - baskets[bottom].mean(axis = 1)
     weights = tuple((name, weight) for name, weight in p.items() if weight != 0)
     return View("Momentum: top third beats bottom third", weights, size, confidence)

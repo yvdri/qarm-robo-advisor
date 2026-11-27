@@ -37,28 +37,29 @@ def make_6040_strategy():
     return lambda estimation_returns, estimation_cash: pd.Series([0.60, 0.40], index=[BENCHMARK_ACWI, BENCHMARK_BOND])
 
 
-def saa_on_window(raw_data, sector_weights, currency, dates):
+def saa_on_window(raw_data, sector_weights, currency, dates, exclude=()):
     """SAA computed only on the months of the estimation window.
 
     The sector weights start one month earlier (the US line of month t uses the S&P 500 weights of t-1) and stop at
     the last month of the window. The equity market caps stay the ones of today (saa.EQUITY_CAPS).
     """
     sector_window = sector_weights.loc[:dates[-1]].tail(len(dates) + 1)
-    return saa.build_saa(currency, data=raw_data.loc[dates], sector_weights=sector_window, include_crisis_stats=False)
+    return saa.build_saa(currency, data=raw_data.loc[dates], sector_weights=sector_window, include_crisis_stats=False,
+                         exclude=exclude)
 
 
-def make_saa_strategy(raw_data, sector_weights, currency, profile):
+def make_saa_strategy(raw_data, sector_weights, currency, profile, exclude=()):
     """The SAA of the profile, recomputed on each window. raw_data is the file of saa.load_returns."""
     def strategy(estimation_returns, estimation_cash):
-        saa_result = saa_on_window(raw_data, sector_weights, currency, estimation_returns.index)
+        saa_result = saa_on_window(raw_data, sector_weights, currency, estimation_returns.index, exclude)
         return saa_result["held_weights"].loc[profile, estimation_returns.columns]
     return strategy
 
 
-def make_saa_bl_momentum_strategy(raw_data, sector_weights, currency, profile):
+def make_saa_bl_momentum_strategy(raw_data, sector_weights, currency, profile, exclude=()):
     """The SAA of each window, tilted by the momentum view only (bl.momentum_view), under the TE limit of the profile."""
     def strategy(estimation_returns, estimation_cash):
-        saa_result = saa_on_window(raw_data, sector_weights, currency, estimation_returns.index)
+        saa_result = saa_on_window(raw_data, sector_weights, currency, estimation_returns.index, exclude)
         view = bl.momentum_view(saa_result["returns"], bl.view_baskets(saa_result))
         taa_result = bl.build_taa(saa_result, profile, [view])
         return taa_result["weights_held"]["With views"].reindex(estimation_returns.columns)
