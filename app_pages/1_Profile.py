@@ -117,7 +117,9 @@ st.markdown('<div class="result-title">Meet your investment profile.</div>', uns
 st.markdown('<div class="result-copy">A profile built from what you can take and what you are ready to take.</div>', unsafe_allow_html=True)
 st.write("")
 
-profile_index = {"Conservative": 0, "Balanced": 1, "Dynamic": 2}[recommended]
+profile_index = profile.PROFILES.index(recommended)
+reasons = profile.cap_reasons(answers)                           # a short horizon or a small acceptable loss caps the profile
+cap_note = f'<div class="recommendation-rule">It is {recommended} because {" and ".join(reasons)}.</div>' if reasons else ""
 scale_segments = "".join(
     f'<span class="profile-scale-segment {"active" if index == profile_index else ""}"></span>'
     for index in range(3)
@@ -138,6 +140,7 @@ st.markdown(
       <div class="secondary-card"><div class="secondary-card-label">Risk Willingness</div><div class="secondary-card-value">{by_tolerance}</div></div>
     </div>
     <div class="recommendation-rule">The recommended profile is the more prudent of the two: you need both the means and the will to take risk.</div>
+    {cap_note}
     """,
     unsafe_allow_html=True,
 )

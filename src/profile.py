@@ -9,8 +9,13 @@ Each score gives a profile (below 1/3: Conservative, below 2/3: Balanced, else D
 the recommended profile is the MORE PRUDENT of the two: a client who is willing to take risk
 but cannot afford losses stays prudent, and the reverse.
 
-The questions and their points are a first draft, to be validated by the group: they are all in
-QUESTIONS, so they can be changed without touching the rest. No Streamlit import here.
+Two answers are also caps, whatever the other points (CAPS): a short horizon caps the capacity
+(no time to wait for a recovery), and the largest acceptable loss caps the tolerance. The loss
+caps follow what each profile lost in 2008 (SAA, depending on the currency: -5 to -10%, -17 to
+-22% and -30 to -35%): a client who accepts at most 15% stays Conservative.
+
+The questions and their points are all in QUESTIONS, so they can be changed without touching the
+rest. No Streamlit import here.
 """
 
 PROFILES = ["Conservative", "Balanced", "Dynamic"]   # from the most prudent to the most aggressive
@@ -49,6 +54,20 @@ QUESTIONS = {
     },
 }
 
+# Answers that cap the profile of their part, whatever the score: answer -> (most risky profile allowed, reason)
+CAPS = {
+    "horizon": {
+        "In less than 3 years": ("Conservative", "you need the money in less than 3 years: no time to wait for a recovery"),
+        "In 3 to 7 years": ("Balanced", "you need the money in 3 to 7 years"),
+    },
+    "max_loss": {
+        "Less than 5%": ("Conservative", "you accept a loss of less than 5% in one year"),
+        "5% to 15%": ("Conservative", "you accept a loss of at most 15% in one year (a Balanced portfolio lost 17 to 22% in 2008)"),
+        "15% to 25%": ("Balanced", "you accept a loss of at most 25% in one year (a Dynamic portfolio lost 30 to 35% in 2008)"),
+    },
+}
+
+
 def score(answers, part):
     """Score between 0 and 1 for one part: points obtained / maximum points of that part."""
     ids = [q for q, spec in QUESTIONS.items() if spec["part"] == part]
@@ -66,15 +85,34 @@ def profile_from_score(s):
     return "Dynamic"
 
 
+def caps(answers, part):
+    """The caps that bind on one part: [(profile allowed, reason)], from CAPS."""
+    return [CAPS[q][answers[q]] for q in CAPS if QUESTIONS[q]["part"] == part and answers[q] in CAPS[q]]
+
+
+def part_profile(answers, part):
+    """Profile of one part: the one given by its score, lowered by its caps if needed."""
+    return min([profile_from_score(score(answers, part))] + [cap for cap, _ in caps(answers, part)], key=PROFILES.index)
+
+
 def recommended_profile(answers):
-    """Recommended profile = the more prudent of the capacity and tolerance profiles.
+    """Recommended profile = the more prudent of the capacity and tolerance profiles (caps included).
 
     Returns (recommended, capacity profile, tolerance profile).
     """
-    by_capacity = profile_from_score(score(answers, "capacity"))
-    by_tolerance = profile_from_score(score(answers, "tolerance"))
+    by_capacity = part_profile(answers, "capacity")
+    by_tolerance = part_profile(answers, "tolerance")
     recommended = min(by_capacity, by_tolerance, key=PROFILES.index)
     return recommended, by_capacity, by_tolerance
+
+
+def cap_reasons(answers):
+    """Why the recommended profile is lower than the scores alone would give (empty if no cap binds)."""
+    by_scores = min(profile_from_score(score(answers, "capacity")), profile_from_score(score(answers, "tolerance")), key=PROFILES.index)
+    recommended = recommended_profile(answers)[0]
+    if recommended == by_scores:
+        return []
+    return [reason for part in ("capacity", "tolerance") for cap, reason in caps(answers, part) if cap == recommended]
 
 
 def is_more_aggressive(chosen, recommended):
