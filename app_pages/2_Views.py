@@ -18,7 +18,7 @@ def _choice_label(name):
         return f"{name} (S&P 500)"
     if bl.level(name) == "class":
         return f"{name} (asset class)"
-    return name
+    return ui.line_name(name, st.session_state.get("currency", "USD"))
 
 
 def _effect_text(a, b):

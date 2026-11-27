@@ -49,7 +49,7 @@ def saa_result():
 
 @pytest.fixture(scope="module")
 def prior(saa_result):
-    """Covariance, mean returns, cash rate, risky weights of the SAA (Balanced) and its implied returns, line held by line held."""
+    """Covariance, mean returns, cash rate, weights of the SAA (Balanced) and its implied returns, line held by line held."""
     S_held = saa_result["S_held"]
     lines = list(S_held.columns)
     x0 = saa_result["held_weights"].loc["Balanced", lines].values
@@ -58,15 +58,6 @@ def prior(saa_result):
                                  saa_result["mu_hat"][shown].values, saa_result["rf"])
     implied_phi, implied_mu = bl.implied_returns(x0, S_held.values, SR_x0, saa_result["rf"])
     return dict(lines = lines, cov_matrix = S_held.values, x0 = x0, rf = saa_result["rf"], implied_mu = implied_mu)
-
-
-def test_prior_is_independent_of_cash_share(prior):
-    """The returns assumed by the SAA are the same whatever the cash share."""
-    x_RB = prior["x0"] / prior["x0"].sum()
-    SR = 0.5
-    _, mu_a = bl.implied_returns(0.6 * x_RB, prior["cov_matrix"], SR, prior["rf"])
-    _, mu_b = bl.implied_returns(0.95 * x_RB, prior["cov_matrix"], SR, prior["rf"])
-    assert np.allclose(mu_a, mu_b)
 
 
 def test_no_views_posterior_equals_prior(prior):
@@ -148,10 +139,10 @@ def test_a_view_compares_two_classes_two_markets_or_two_sectors(saa_result):
 
 
 def test_a_view_can_be_about_the_rest_of_the_portfolio(saa_result):
-    """Any choice can be compared with the portfolio (the SAA without its cash, rescaled to 1), in both directions."""
+    """Any choice can be compared with the portfolio (the SAA of the profile), in both directions."""
     baskets = bl.view_baskets(saa_result, "Balanced")
     x0 = saa_result["held_weights"].loc["Balanced", baskets.index]
-    assert np.allclose(baskets[bl.PORTFOLIO], x0 / x0.sum()) and np.isclose(baskets[bl.PORTFOLIO].sum(), 1)
+    assert np.allclose(baskets[bl.PORTFOLIO], x0) and np.isclose(baskets[bl.PORTFOLIO].sum(), 1)
     for a in ["Equity", "Gold", "US Large Cap Equity", "US Information Technology Sector"]:
         assert bl.can_compare(a, bl.PORTFOLIO, baskets) and bl.can_compare(bl.PORTFOLIO, a, baskets)
     assert not bl.can_compare(bl.PORTFOLIO, bl.PORTFOLIO, baskets)

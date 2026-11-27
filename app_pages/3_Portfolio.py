@@ -32,11 +32,6 @@ def _set_screen(screen):
     st.session_state["portfolio_screen"] = screen
 
 
-def with_cash(weights, cash):
-    """The weights of the markets, with cash as the first row."""
-    return 100 * pd.concat([pd.Series({"Cash": cash}), weights])
-
-
 def donut(values, title):
     """Existing capital or risk donut, kept as a display-only helper."""
     values = values[values > 0.0005]
@@ -107,16 +102,16 @@ n_views = sum(view.confidence > 0 for view in views)   # a view with a confidenc
 has_views = n_views > 0
 
 holdings = pd.DataFrame({
-    "Class": res["line_class"].reindex(["Cash"] + list(taa["weights"].index)),
-    "SAA": with_cash(taa["weights"]["SAA"], taa["cash"]["SAA"]),
-    "With views": with_cash(taa["weights"]["With views"], taa["cash"]["With views"]),
-    "Risk, SAA": with_cash(taa["risk"]["SAA"], 0.0),
-    "Risk, with views": with_cash(taa["risk"]["With views"], 0.0),
+    "Class": res["line_class"].reindex(taa["weights"].index),
+    "SAA": 100 * taa["weights"]["SAA"],
+    "With views": 100 * taa["weights"]["With views"],
+    "Risk, SAA": 100 * taa["risk"]["SAA"],
+    "Risk, with views": 100 * taa["risk"]["With views"],
 })
 shown = holdings[holdings[["SAA", "With views"]].max(axis=1) > 0.0]
 
-w = holdings.groupby("Class")["With views"].sum().reindex(["Cash"] + saa.CLASSES, fill_value=0.0) / 100
-rc = holdings.groupby("Class")["Risk, with views"].sum().reindex(["Cash"] + saa.CLASSES, fill_value=0.0) / 100
+w = holdings.groupby("Class")["With views"].sum().reindex(saa.CLASSES, fill_value=0.0) / 100
+rc = holdings.groupby("Class")["Risk, with views"].sum().reindex(saa.CLASSES, fill_value=0.0) / 100
 
 titles = ["Meet your portfolio.", "Know what you invest in.", "Your allocation through time."]
 subtitles = [
@@ -157,7 +152,7 @@ if screen == 0:
         f"<span style='width:12px;height:12px;border-radius:50%;background:{CLASS_PALETTE[c]};'></span>"
         f"<span>{c}</span><span style='font-family:{ui.HEAD_FONT};text-align:right;'>{round(100 * w[c])}%</span>"
         f"<span style='font-family:{ui.HEAD_FONT};text-align:right;color:{ui.MUTED};'>{round(100 * rc[c])}%</span></div>"
-        for c in ["Cash"] + saa.CLASSES
+        for c in saa.CLASSES
     )
     header = (f"<div style='display:grid;grid-template-columns:16px 1fr 64px 64px;gap:10px;padding-bottom:6px;"
               f"font-family:{ui.HEAD_FONT};font-size:.7rem;color:{ui.MUTED};letter-spacing:.06em;'>"
@@ -175,14 +170,14 @@ elif screen == 1:
     left, right = st.columns(2, gap="medium")
     with left:
         st.subheader("Portfolio holdings")
-        for asset_class in ["Cash"] + saa.CLASSES:
+        for asset_class in saa.CLASSES:
             class_rows = shown[shown["Class"] == asset_class]
             if class_rows.empty:
                 continue
             class_weight = float(class_rows["With views"].sum())
             class_change = float(class_rows["With views"].sum() - class_rows["SAA"].sum())
             position_rows = "".join(
-                f"<div class='portfolio-row'><span>{name}</span>"
+                f"<div class='portfolio-row'><span>{ui.line_name(name, currency)}</span>"
                 f"<span class='portfolio-number'>{float(row['With views']):.2f}%</span>"
                 f"<span class='portfolio-change'>{_variation(float(row['With views']) - float(row['SAA']))}</span></div>"
                 for name, row in class_rows.iterrows()
@@ -253,12 +248,9 @@ elif screen == 1:
 else:
     st.caption("Today's strategic allocation applied to historical returns in the client's reference currency.")
     c1, c2, c3, c4 = st.columns(4)
-    max_vol, saa_vol = res["target_vol"][profile], taa["vol"]["SAA"]
-    max_vol_help = f"The most risk your {profile} profile accepts, per year. Cash is added so that the portfolio does not go above it."
-    if saa_vol < max_vol - 0.0005:                                       # out of reach without borrowing (Dynamic EUR)
-        max_vol_help += (f" Fully invested, your portfolio only reaches {saa_vol:.1%}: it holds no cash and stays below "
-                         "the maximum, since we never borrow to add risk.")
-    c1.metric("Maximum volatility", f"{100 * max_vol:.1f}%", help=max_vol_help)
+    c1.metric("Expected volatility", f"{100 * taa['vol']['SAA']:.1f}%",
+              help=f"How much your strategic allocation moves per year, estimated on 2001-2026. It follows from the risk "
+                   f"budgets of your {profile} profile: the share of the risk taken by each asset class.")
     c2.metric("Volatility since 2001", f"{100 * stats['realised vol']:.1f}%")
     c3.metric("Annual return 2001-26", f"{100 * stats['annualised return']:.1f}%")
     c4.metric("Max drawdown", f"{100 * stats['max drawdown']:.1f}%")

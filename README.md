@@ -36,15 +36,15 @@ Two layers, and one single source of risk: the covariance.
 
 | Layer | Method | Role |
 |---|---|---|
-| **SAA** (strategic allocation) | Risk budgeting on the covariance, mixed with cash to reach the target volatility of the profile | No return forecast. It is the client's long-term allocation |
+| **SAA** (strategic allocation) | Risk budgeting on the covariance, fully invested: fixed risk budgets per profile | No return forecast. It is the client's long-term allocation |
 | **TAA** (tactical allocation) | Black-Litterman with the client's SAA as the prior, then mean-variance optimisation under constraints | Brings in the client's views (a momentum view for a client with none is written and tested, but not offered for now) |
 
 Views can never move the portfolio too far from its SAA: the gap is bounded by a **tracking-error budget** specific to the profile.
 
 ```
 Datastream / SNB / ECB → clean monthly returns → returns in the client's currency → Σ̂ (Ledoit-Wolf)
-        → profile (fixed risk budgets, target volatility)
-        → risky SAA x_RB → mix with cash → SAA x0                          ← built (src/saa.py)
+        → profile (fixed risk budgets)
+        → SAA x0 by risk budgeting, fully invested                         ← built (src/saa.py)
         → prior μ̃ → views → posterior μ̄ → final portfolio x* (TE budget)   ← built (src/black_litterman.py, src/optimization.py)
         → risk analyses and backtest                                        ← built (src/risk.py, src/backtest.py)
 ```
@@ -57,7 +57,7 @@ Formulas and consistency tests: [`docs/METHODOLOGY.md`](docs/METHODOLOGY.md) (st
 - a 6-question risk questionnaire (3 on *capacity* to take risk, 3 on *willingness*), giving a recommended profile ;
 - the risk profile (Conservative, Balanced, Dynamic) ;
 - the reference currency (USD, CHF, EUR) ;
-- optional **views** (Views page): up to 5, all of the form "A beats B" between two asset classes, two markets or two S&P 500 sectors, or "A beats the rest of the portfolio", each with its own strength and its own confidence (the momentum view suggested by the app is not offered for now). The cash stays the one of the SAA and the lines that no view is about keep their weight: a view buys A and sells B, nothing else moves (if B reaches 0, A stops there). Black-Litterman runs on the lines held, the 11 sectors apart; the results are shown by market, with the detail of US Large Cap by sector when a sector view changes it ;
+- optional **views** (Views page): up to 5, all of the form "A beats B" between two asset classes, two markets or two S&P 500 sectors, or "A beats the rest of the portfolio", each with its own strength and its own confidence (the momentum view suggested by the app is not offered for now). The portfolio stays fully invested and the lines that no view is about keep their weight: a view buys A and sells B, nothing else moves (if B reaches 0, A stops there). Black-Litterman runs on the lines held, the 11 sectors apart; the results are shown by market, with the detail of US Large Cap by sector when a sector view changes it ;
 - still to do: horizon-based bounds, limits per asset class and exclusion criteria (geographies, sectors, size).
 
 The capital is not asked: it plays no role in the optimisation.
@@ -65,10 +65,10 @@ The capital is not asked: it plays no role in the optimisation.
 **Alerts**:
 1. the chosen profile is riskier than the recommended one — **done** (Profile page) ;
 2. the limits entered contradict the bounds of the profile — to do ;
-3. the ex-ante volatility of the final portfolio exceeds the target volatility — **done** (Views and Portfolio pages, when the views raise the volatility above the target of the profile).
+3. the views raise the ex-ante volatility of the portfolio — **done** (Views and Portfolio pages): a message says by how much, from the volatility of the SAA to the one with views. Until 2026-11-27 it compared with a target volatility per profile; there is none any more (see decision n° 2).
 
-**Outputs done** (Portfolio page): target volatility, SAA weights by asset class and by line, risk contribution of each class and line (capital against risk), and the historical behaviour of *today's* portfolio since 2001 (annual return, maximum drawdown, 2008, March 2020 and 2022).
-**Outputs done** (Views and Portfolio pages): the portfolio with the client's views next to the SAA: expected return of the portfolio (both valued with the views), tracking error against its budget, information ratio, volatility and cash, each figure with a short help, then the expected return of each market before and after the views and the change of each weight.
+**Outputs done** (Portfolio page): expected volatility, SAA weights by asset class and by line, risk contribution of each class and line (capital against risk), and the historical behaviour of *today's* portfolio since 2001 (annual return, maximum drawdown, 2008, March 2020 and 2022).
+**Outputs done** (Views and Portfolio pages): the portfolio with the client's views next to the SAA: expected return of the portfolio (both valued with the views), tracking error against its budget, information ratio and volatility, each figure with a short help, then the expected return of each market before and after the views and the change of each weight.
 **Outputs done** (Analyses page): Gaussian VaR and ES and probability of loss (LN6), diversification ratio and concentration of the risk, stress tests on 2008, Covid and 2022, and a rolling backtest of the SAA and of the SAA with momentum views against a 60/40 benchmark.
 **Outputs to do**: investment vehicle (ETF) of each line.
 
@@ -122,7 +122,7 @@ qarm-robo-advisor/
 │   ├── 3_Portfolio.py      # three screens: overview (capital against risk), holdings line by line and by S&P 500 sector, history of the SAA
 │   └── 4_Analyses.py       # four tabs: risk (VaR, ES, probability of loss), diversification, stress tests, backtest
 ├── src/                    # the engine, no Streamlit import
-│   ├── saa.py              # SAA by risk budgeting + cash to reach the target volatility; also loads the clean returns, converts currency and applies Ledoit-Wolf (done)
+│   ├── saa.py              # SAA by risk budgeting, fully invested; also loads the clean returns, converts currency and applies Ledoit-Wolf (done)
 │   ├── profile.py          # questionnaire → recommended profile, alert 1 (done)
 │   ├── risk.py             # volatility, risk contributions, diversification ratio, concentration, Gaussian VaR/ES, probability of loss, stress tests, max drawdown
 │   ├── black_litterman.py  # prior, views (P, Q, omega from the confidence), posterior, momentum view, final portfolio (done)
@@ -312,7 +312,7 @@ The professor's StockTwits file (`../../Class /sentratio_and_price_st.csv`) is d
 
 Implemented in `src/saa.py`, explained step by step in `notebooks/03_saa.ipynb`. All figures are annualised (μ × 12, Σ × 12).
 
-1. **Lines.** 11 lines in the client's currency, without hedging: US large caps (S&P 500, held through its 11 sectors, see below), Europe, Japan, emerging markets, US small caps, US Treasuries 7-10Y, US IG corporate, US high yield, gold, commodities, global real estate. A CHF or EUR client also holds its local 7-10Y government bonds.
+1. **Lines.** 11 lines in the client's currency, without hedging except the US Treasuries: US large caps (S&P 500, held through its 11 sectors, see below), Europe, Japan, emerging markets, US small caps, US Treasuries 7-10Y, US IG corporate, US high yield, gold, commodities, global real estate. A CHF or EUR client also holds its local 7-10Y government bonds, and its US Treasuries are **hedged** into its currency: the safe part of the portfolio should not carry the risk of the dollar. Hedging for one month earns the gap between the two short rates (covered interest parity): `R_hedged = R_USD + r_client − r_USD`.
 2. **Covariance.** Ledoit-Wolf shrinkage (constant-correlation target, LN3) of the lines held. It measures the risk of **today's** S&P 500 (Information Technology 37%).
 3. **Four asset classes**, each a basket of lines (matrix A), then `Σ_classes = Aᵀ Σ_lines A`:
    - *Equity*: each line at its **float-adjusted market cap** (MSCI factsheets of 2026-10-30): US 64.1%, Europe 13.5%, Japan
@@ -324,38 +324,39 @@ Implemented in `src/saa.py`, explained step by step in `notebooks/03_saa.ipynb`.
    - *Credit*: 80% IG and 20% high yield, close to the size of the two markets (source still to cite);
    - *Alternatives*: no market weights exist, so **equal risk contribution** (ERC, LN5) of gold, commodities and global real
      estate, computed on the covariance in the client's currency (USD: 39 / 27 / 34%).
-4. **Risk budgets and target volatility of each profile**, fixed (they define the profile, `BUDGETS` and `TARGET_VOL` in `src/saa.py`):
+4. **Risk budgets of each profile**, fixed (they define the profile, `BUDGETS` in `src/saa.py`):
 
-   | Profile | Equity | Gov. Bonds | Credit | Alternatives | Target volatility |
+   | Profile | Equity | Gov. Bonds | Credit | Alternatives | Volatility (USD / CHF / EUR) |
    |---|---|---|---|---|---|
-   | Conservative | 45% | 20% | 25% | 10% | 5% |
-   | Balanced | 70% | 5% | 15% | 10% | 8% |
-   | Dynamic | 90% | 5% of capital, set by hand | 4% | 6% | 12% |
+   | Conservative | 45% | 20% | 25% | 10% | 6.6 / 5.4 / 5.9% |
+   | Balanced | 70% | 5% | 15% | 10% | 8.4 / 6.9 / 7.5% |
+   | Dynamic | 90% | 0% (not held) | 4% | 6% | 13.2 / 13.8 / 12.3% |
 
-   As in LN5 (Example 14), the budgets stay fixed and the weights adapt to the risk measured, so they depend on the currency
-   of the client. In the Dynamic profile, government bonds are set at 5% by hand: with a budget of 5%, as in the Balanced
-   profile, risk budgeting would put 25 to 32% in them (low volatility, almost no correlation with equities) and the profile
-   could not reach its target (9.4% fully invested in USD).
-5. **Risk budgeting** (LN5): `y* = argmin ½ yᵀΣy − Σ bᵢ ln yᵢ`, then `x_RB = y* / Σ y*`.
-6. **Cash**: the risky weights are scaled by `k` so that the volatility equals the target, and the rest is cash, without leverage (if the target were out of reach, cash would be 0 and the volatility below the target). With these budgets the targets are reached in the three currencies, except Dynamic EUR (11.8% fully invested, so no cash); the riskier the profile, the less cash. For a USD client: cash 24 / 5 / 4% and equity 18 / 39 / 70% of the capital.
+   As in LN5 (Example 14), the budgets were chosen once (so that a USD client gets about 6%, 8% and 12% of volatility) and
+   stay fixed; the weights adapt to the risk measured, so they depend on the currency of the client. A class with a
+   budget of 0 is not held (risk budgeting needs budgets above 0, LN6): the Dynamic profile has no government bonds. A small
+   budget would not do: little volatile and almost uncorrelated with equities, they are so cheap in risk that a budget of 1%
+   would buy 18% (USD) to 38% (CHF, hedged) of them, and the Dynamic profile would be barely riskier than the Balanced one.
+5. **Risk budgeting** (LN5): `y* = argmin ½ yᵀΣy − Σ bᵢ ln yᵢ`, then `x_RB = y* / Σ y*`, on the classes that have a budget.
+6. **Fully invested**, as in LN5 and LN6 (and LN4 for Black-Litterman): no cash line, the volatility is a result of the budgets, not a target. For a USD client, equity is 24 / 41 / 77% of the capital for 45 / 70 / 90% of the risk; the volatility rises with the profile in the three currencies.
 
-`build_saa(currency)` returns the weights, the risk contributions, the target volatilities and the historical statistics of the three profiles. Everything it returns shows the 11 sectors as **one line "US Large Cap Equity"** (weights and risk contributions add up exactly, `S_lines = Gᵀ Σ G`), so the pages and Black-Litterman see the same 11 lines as before; `us_weights` gives the sector weights inside that line. The history is **today's weights applied to past returns** (2001-11 to 2026-10): it is not a backtest, these weights were not known at the time. Inside the US line, the history uses each month's sector weights, which replicate the S&P 500 TR (no hindsight there).
+`build_saa(currency)` returns the weights, the risk contributions, the volatility and the historical statistics of the three profiles. Everything it returns shows the 11 sectors as **one line "US Large Cap Equity"** (weights and risk contributions add up exactly, `S_lines = Gᵀ Σ G`), so the pages and Black-Litterman see the same 11 lines as before; `us_weights` gives the sector weights inside that line. The history is **today's weights applied to past returns** (2001-11 to 2026-10): it is not a backtest, these weights were not known at the time. Inside the US line, the history uses each month's sector weights, which replicate the S&P 500 TR (no hindsight there).
 
 ## Black-Litterman (TAA)
 
 Implemented in `src/black_litterman.py` and `src/optimization.py`, explained step by step and checked in `notebooks/04_black_litterman.ipynb`. The code uses the **names and the tools of lab LN4** (`implied_phi`, `implied_mu`, `gamma_matrix`, `QP`, `minimize`, `LinearConstraint`…).
 
-1. **Prior** (slides 4 to 7). The risky part `x0` of the SAA, on the lines, is assumed optimal: `implied_phi = SR_x0 / σ(x0)` and `implied_mu = rf + SR_x0 · Σ x0 / σ(x0)`. `SR_x0` is the historical Sharpe ratio of the SAA (decision n° 4). Cash does not change it, so the prior does not depend on the share of cash.
-2. **Views** (slide 9). A view is a row of `P` and a number of `Q`, on the lines, the sectors or the 4 asset classes (a class is a basket of lines). Every view is **relative**, of one of three types: a sector against a sector (inside US Large Cap), an asset class against an asset class (or a market against a market), and a market or a class against the rest of the portfolio (`p = e_A − x0 / x0.sum()`, the "Portfolio" basket is the SAA without its cash, rescaled to 1). The weights inside a basket are fixed (US Large Cap: the S&P 500 sector weights; a class: the weights of the matrix `A`). Every basket adds up to 1, so every row of `P` adds up to 0 (checked in `make_view` and `build_views`): what a view buys is paid by what it sells. There is no absolute view: with a fixed budget it would be paid along the minimum variance direction `Σ⁻¹1` and would move lines that the view is not about.
+1. **Prior** (slides 4 to 7). The SAA `x0`, on the lines, is assumed optimal: `implied_phi = SR_x0 / σ(x0)` and `implied_mu = rf + SR_x0 · Σ x0 / σ(x0)`. `SR_x0` is the historical Sharpe ratio of the SAA (decision n° 4).
+2. **Views** (slide 9). A view is a row of `P` and a number of `Q`, on the lines, the sectors or the 4 asset classes (a class is a basket of lines). Every view is **relative**, of one of three types: a sector against a sector (inside US Large Cap), an asset class against an asset class (or a market against a market), and a market or a class against the rest of the portfolio (`p = e_A − x0`, the "Portfolio" basket is the SAA). The weights inside a basket are fixed (US Large Cap: the S&P 500 sector weights; a class: the weights of the matrix `A`). Every basket adds up to 1, so every row of `P` adds up to 0 (checked in `make_view` and `build_views`): what a view buys is paid by what it sells. There is no absolute view: with a fixed budget it would be paid along the minimum variance direction `Σ⁻¹1` and would move lines that the view is not about.
 3. **Confidence** (ours, not in the course). Each view has its own confidence `c_k` in (0, 1]: `omega_k = (1 − c_k) / c_k · p_k Γ p_k'`, with `Γ = τ Σ` (slide 17). For one view, the return of the view moves the fraction `c` of the way from the prior to `Q`: 100% imposes the view, 0% ignores it. `omega` is proportional to `τ`, so `τ` cancels out of the posterior (any value gives the same result, `TAU = 0.05`).
 4. **Size of a relative view** (ours). The SAA already assumes a gap between A and B, which can be large (equity against bonds). The client gives a *strength* over that gap, 1%, 2% or 4% per year: `Q = P · implied_mu + strength`. Without it, "equity beats bonds by 2%" would lower a gap already assumed at 4%.
 5. **Posterior** (slide 15): `mu_bar = implied_mu + Γ Pᵀ (P Γ Pᵀ + omega)⁻¹ (Q − P implied_mu)`.
-6. **Final portfolio** (`solve_QP`). The `QP` problem of the lab with `gam = 1 / implied_phi`, on the excess returns `mu_bar − rf`, with the weights adding up to the same total as the SAA (budget constraint on the risky part: the cash is fixed by the SAA, the profile gives the target volatility and so the share at risk, and the views never change it), short selling prohibited, and a **tracking-error budget** `σ(x − x0) ≤ TE*` written as a `NonlinearConstraint` (ours: it replaces the calibration of `τ` of the lab, option A of decision n° 1). First-draft budgets: 1% (Conservative), 2% (Balanced), 3% (Dynamic). The notebook also redoes the calibration of the lab (option B). Without views we get `x* = x0`. With relative views and this budget, the optimum moves only the lines of the baskets (`x* − x0` is a combination of the rows of `P`, since `1ᵀ Pᵀ = 0`); the tracking-error budget only makes the bets smaller, it does not change their direction, except when a bound bites (no short selling): then other lines may move.
+6. **Final portfolio** (`solve_QP`). The `QP` problem of the lab with `gam = 1 / implied_phi`, on the excess returns `mu_bar − rf`, with the weights adding up to 1 like the SAA (fully invested, `1ᵀx = 1` as in LN4), short selling prohibited, and a **tracking-error budget** `σ(x − x0) ≤ TE*` written as a `NonlinearConstraint` (ours: it replaces the calibration of `τ` of the lab, option A of decision n° 1). Budgets: 1% (Conservative), 2% (Balanced), 3% (Dynamic), an upper bound as in LN2 (slide 16). The notebook also redoes the calibration of the lab (option B). Without views we get `x* = x0`. With relative views and this budget, the optimum moves only the lines of the baskets (`x* − x0` is a combination of the rows of `P`, since `1ᵀ Pᵀ = 0`); the tracking-error budget only makes the bets smaller, it does not change their direction, except when a bound bites (no short selling): then other lines may move.
 7. **Momentum view** (ours, not in the course). 12-1 momentum of each line (last 12 months without the most recent one); view "the top third beats the bottom third" by 2% per year more than assumed, with a confidence of 40%.
 
-On the site, the client goes from the **Profile** page to the **Views** page, then to the **Portfolio** page and the **Analyses** page. The **Views** page has two screens. On the first, a builder (a class beats another class, a market another market, a sector another sector, or any of them against the whole portfolio) shows the gap that the SAA assumes between A and B (`p'·implied_mu`), the client chooses a strength (1%, 2% or 4% per year) and a confidence, and each view added shows three numbers: the gap assumed by the SAA, the gap that the view aims at, and the gap after Black-Litterman (`p'·mu_bar`, which takes all the views into account); its technical details also give the effect on the portfolio ("A ↑, B ↓, the rest does not move"; against the portfolio: "A ↑, everything else ↓ in proportion to your SAA"). The second screen gives the four figures of what the views change (expected return, tracking error with its budget, information ratio, volatility, each with a short help; no cash figure, it is the one of the SAA). The **Portfolio** page shows one portfolio, the SAA moved by the views (the SAA itself when there are no views), on three screens: the four figures and capital against risk by asset class; the holdings line by line with the change of each weight, and the detail of US Large Cap by S&P 500 sector; and how the SAA would have behaved since 2001. The views are kept in `st.session_state` (`view_specs`), and alert 3 appears when they raise the volatility above the target of the profile.
+On the site, the client goes from the **Profile** page to the **Views** page, then to the **Portfolio** page and the **Analyses** page. The **Views** page has two screens. On the first, a builder (a class beats another class, a market another market, a sector another sector, or any of them against the whole portfolio) shows the gap that the SAA assumes between A and B (`p'·implied_mu`), the client chooses a strength (1%, 2% or 4% per year) and a confidence, and each view added shows three numbers: the gap assumed by the SAA, the gap that the view aims at, and the gap after Black-Litterman (`p'·mu_bar`, which takes all the views into account); its technical details also give the effect on the portfolio ("A ↑, B ↓, the rest does not move"; against the portfolio: "A ↑, everything else ↓ in proportion to your SAA"). The second screen gives the four figures of what the views change (expected return, tracking error with its budget, information ratio, volatility, each with a short help). The **Portfolio** page shows one portfolio, the SAA moved by the views (the SAA itself when there are no views), on three screens: the four figures and capital against risk by asset class; the holdings line by line with the change of each weight, and the detail of US Large Cap by S&P 500 sector; and how the SAA would have behaved since 2001. The views are kept in `st.session_state` (`view_specs`), and alert 3 says by how much they raise the volatility, when they do.
 
-Checks (`tests/`): Example 4 of LN4 and the solution of the lab; without views `x* = x0`; one view moves its return by the fraction `c`; `c = 100%` imposes the view; `τ` cancels out; the constraints (`x ≥ 0`, cash ≥ 0, tracking error ≤ budget) hold for strong views in the three currencies; a view never changes the cash; a view between two lines moves only these two, by equal and opposite amounts; a view against the portfolio is paid by all the other lines in proportion to the SAA; every row of `P` adds up to 0; the tracking-error budget shrinks a bet without changing its direction; the pages run without an exception.
+Checks (`tests/`): Example 4 of LN4 and the solution of the lab; without views `x* = x0`; one view moves its return by the fraction `c`; `c = 100%` imposes the view; `τ` cancels out; the constraints (`x ≥ 0`, weights adding up to 1, tracking error ≤ budget) hold for strong views in the three currencies; a view between two lines moves only these two, by equal and opposite amounts; a view against the portfolio is paid by all the other lines in proportion to the SAA; every row of `P` adds up to 0; the tracking-error budget shrinks a bet without changing its direction; the pages run without an exception.
 
 ## Link with the course
 
@@ -377,7 +378,7 @@ Planned development order:
 
 - [x] 0. Repository skeleton: layout, docs, module signatures, placeholder pages, pending tests
 - [x] 1. Data: raw files, clean monthly returns (`build_clean_data.py`), exploratory analysis (`01_eda_by_group.ipynb`). Loading, currency conversion and Ledoit-Wolf are in `saa.py` (the planned `src/data.py` was removed on 2026-11-22)
-- [x] 2. SAA by risk budgeting with a target volatility, for the three profiles and the three currencies (first version). Still missing: the client's limits per class and exclusions
+- [x] 2. SAA by risk budgeting, fully invested, for the three profiles and the three currencies (first version). Still missing: the client's limits per class and exclusions
 - [x] 3. Black-Litterman: views of the client and momentum view, confidence of each view, tracking-error budget (first version, constants to calibrate)
 - [ ] 4. Alert 2 (the client's limits contradict the bounds of the profile). Alert 3 and the risk decomposition are done (Views and Portfolio pages)
 - [x] 5. Stress tests, probability of loss, Gaussian VaR and ES, diversification (Analyses page). Questionnaire and alert 1 are done
@@ -392,14 +393,14 @@ Detailed source of truth: section "Décisions ouvertes" of [`docs/PROJECT_BRIEF.
 
 | N° | Topic | Status | Value chosen |
 |---|---|---|---|
-| 1 | TE budget and τ: TE as a constraint of the final optimisation (option A, recommended) or Ω independent of τ with τ calibrated (option B). With the current confidence formula, τ cancels out of the posterior | In the code, to confirm | Option A: a confidence for each view and the TE budget as a constraint (`TE_MAX`: 1%, 2%, 3%). The notebook `04_black_litterman.ipynb` also redoes the calibration of τ of the lab (option B) |
-| 2 | Calibration of the risk budgets per class: the target volatility of an aggressive profile may be unreachable if too much budget goes to equity | In the code, to confirm | Fixed risk budgets and target volatilities per profile (table in [The SAA as built today](#the-saa-as-built-today)); government bonds set at 5% by hand in the Dynamic profile so that its target is reachable |
+| 1 | TE budget and τ: TE as a constraint of the final optimisation (option A, recommended) or Ω independent of τ with τ calibrated (option B). With the current confidence formula, τ cancels out of the posterior | Answered (2026-11-27) | Option A: a confidence for each view and the TE budget as a constraint (`TE_MAX`: 1%, 2%, 3%). The notebook `04_black_litterman.ipynb` also redoes the calibration of τ of the lab (option B) |
+| 2 | Calibration of the risk budgets per class, and how the profile sets the risk | Answered (2026-11-27) | Fixed risk budgets per profile, fully invested, no target volatility and no cash (LN5 Example 14, LN6): the volatility is a result of the budgets. Until 2026-11-27 cash was added to reach a target volatility; two levers set independently made a riskier profile hold more cash than a less risky one. No weight set by hand: the Dynamic profile has no budget for government bonds, so it holds none |
 | 3 | Granularity of the equity universe: regions, or US sectors plus other regions (avoid mixing US, US sectors and small caps: Σ nearly singular). The data contain both: S&P 500 sectors, Russell 2000 and MSCI regions | In the code, to confirm | The SAA uses regions plus US small caps, and holds US Large Cap through its 11 S&P 500 sectors (shown as one line), so a view can compare two sectors. Client exclusions (e.g. energy) are not implemented yet |
-| 4 | Sharpe of the prior: historical Sharpe of the SAA (proposed) or a fixed value as in Example 4 of LN4 | In the code, to confirm | Historical Sharpe ratio of the SAA, between 0.5 and 0.7 for the nine cases (3 profiles × 3 currencies) |
-| 5 | Expected return for the probability of loss and the VaR: posterior μ̄, historical μ̂ or other | Answered | Posterior μ̄ of Black-Litterman (the implied prior when there is no view), plus the return of the cash: `μ_p = xᵀμ̄ + w_cash · r` (`docs/PROJECT_BRIEF.md`) |
+| 4 | Sharpe of the prior: historical Sharpe of the SAA (proposed) or a fixed value as in Example 4 of LN4 | Answered (2026-11-27) | Historical Sharpe ratio of the SAA, between 0.5 and 0.7 for the nine cases (3 profiles × 3 currencies) |
+| 5 | Expected return for the probability of loss and the VaR: posterior μ̄, historical μ̂ or other | Answered | Posterior μ̄ of Black-Litterman (the implied prior when there is no view), `μ_p = xᵀμ̄` (the portfolio is fully invested) (`docs/PROJECT_BRIEF.md`) |
 | 6 | Final universe: which series to keep, and which ETF (SIX, Xetra) is the implementation vehicle of each | Partially answered | The estimation series are the Datastream indices, S&P 500 Total Return included (list in [Data](#data)); the SAA uses 11 lines. The ETF vehicles and their histories are still to choose |
-| 7 | Short rate of the cash per currency | In the code, to confirm | USD: 3-month T-bill; CHF: SARON; EUR: 3-month EURIBOR |
-| 8 | Calibration of Q and of the confidence of the momentum views | In the code, to confirm | Strengths of a relative view: 1%, 2%, 4% per year over what the SAA assumes. Momentum view: 2% per year with a confidence of 40% (first drafts) |
+| 7 | Short rate of the cash per currency | Answered (2026-11-27) | USD: 3-month T-bill; CHF: SARON; EUR: 3-month EURIBOR |
+| 8 | Calibration of Q and of the confidence of the momentum views | Strengths answered (2026-11-27), momentum open | Strengths of a relative view: 1%, 2%, 4% per year over what the SAA assumes. Momentum view: 2% per year with a confidence of 40%, used only by the backtest (to decide with the Analyses page) |
 | 9 | Language of the interface | Answered | English for the whole project (code, notebooks, app, README). The two files in `docs/` are still in French |
 | 10 | Professor's StockTwits data: do they cover ETFs? (LN7 bonus only) | Partially answered | The CSV has only 6 ETFs among 19 tickers, see [Data](#data); still to ask the professor whether other data exist |
 
@@ -449,12 +450,13 @@ Structure questions raised when the skeleton was created:
 | 2026-11-27 | **Target volatility of the Dynamic profile 11% → 12%.** With 11%, the Dynamic portfolio held more cash than the Balanced one (USD 11.8% against 4.8%): fully invested, its volatility is 12.6%, far above the target, while the Balanced one is at 8.4% for 8%. With 12% the cash falls with the profile in the three currencies (USD 24 / 5 / 4%, CHF 34 / 18 / 9%, EUR 31 / 11 / 0%). Dynamic EUR reaches 11.8% fully invested, so it holds no cash and stays below its target (no leverage). Dynamic USD: equity 64 → 70%, return of today's portfolio 8.4 → 9.0% a year, maximum drawdown −40 → −43%. Conservative and Balanced unchanged. New test: the cash falls with the profile. In the app the target is called a **maximum** (card "Maximum volatility" of the Portfolio page, help of the Volatility card, alert 3); when it is out of reach, the help of the card says so and gives the volatility reached |
 | 2026-11-27 | Unused code removed (results unchanged, checked on every currency and profile): the `budgets` key of `build_saa` and the `implied_phi` key of `build_taa` (never read), the momentum option of `views_from_specs` (the site no longer offers it; the backtest calls `momentum_view` directly, as does notebook 05), and `profile.HORIZONS` (stored by the Profile page, never read: the Analyses page has its own horizon) |
 | 2026-11-27 | **Questionnaire caps** (`profile.CAPS`): whatever the other answers, a horizon under 3 years caps the profile at Conservative and 3 to 7 years at Balanced; a largest acceptable loss of at most 15% caps it at Conservative and 15 to 25% at Balanced, in line with what each SAA lost in 2008 (Conservative 5 to 10%, Balanced 17 to 22%, Dynamic 30 to 35% depending on the currency, checked by a test). Before, 228 of the 1,296 sets of answers gave Balanced or Dynamic to a client who needs the money within 3 years; now none. The Profile page says which answer capped the profile |
+| 2026-11-27 | **SAA fully invested, US Treasuries hedged for CHF and EUR clients.** (1) The cash and the target volatilities 5 / 8 / 12% are removed: the profile is set by its risk budgets only, as in LN5 (Example 14) and LN6, and Black-Litterman works with `1ᵀx = 1` as in LN4. With two levers (budgets and cash) set independently, a riskier profile could hold more cash than a less risky one (Dynamic USD this morning, Dynamic CHF once the Treasuries were hedged). The volatility is now a result: USD 6.6 / 8.4 / 13.2%, CHF 5.4 / 6.9 / 13.8%, EUR 5.9 / 7.5 / 12.3%, rising with the profile in every currency (test). (2) For a CHF or EUR client the US Treasuries are hedged: `R_hedged = R_USD + r_client − r_USD` (volatility 6.7% instead of 10%), shown as "(hedged)" on the pages. Effects: alert 3 now says by how much the views raise the volatility (a neutral message, no target to exceed); the Portfolio page shows the expected volatility; the questionnaire caps use the new 2008 losses (Conservative 6 to 10%, Balanced 15 to 19%, Dynamic 32 to 40%). In the backtest with costs, the SAA now has a Sharpe ratio above the 60/40 for 8 clients out of 9 (a little below for Dynamic CHF: 0.54 against 0.56). (3) The 5% of government bonds set by hand in the Dynamic profile are removed: no budget, no weight. Notebooks 03, 04 and 05 rewritten without cash |
 
 ### Decisions already fixed by the brief
 
 - Product: **ETF-only** robo-advisor, SAA by risk budgeting then TAA by Black-Litterman, with the SAA as the prior.
 - **Monthly** returns, annualisation μ × 12, Σ × 12, σ × √12.
-- Cash: constant return, zero volatility, **outside Σ̂**.
+- Cash: constant return, zero volatility, **outside Σ̂**. Since 2026-11-27 it is only the risk-free rate (Sharpe ratios, prior of Black-Litterman, hedging): the SAA and the final portfolio are fully invested.
 - Two universes: estimation (Datastream series, converted into the client's currency) and implementation (ETF listed in the client's currency).
 - Excluded ETFs are **removed** from the universe (a weight forced to 0 is incompatible with the logarithmic barrier), then the budgets are renormalised.
 - Σ̂ by Ledoit-Wolf shrinkage with a constant-correlation target, and Σ (not Σ̄) is used for the re-optimisation.
@@ -465,16 +467,16 @@ Structure questions raised when the skeleton was created:
 
 - Weights and expected returns as `pd.Series`, Σ as `pd.DataFrame`, indexed by asset name.
 - Risk primitives (volatility, risk contributions, max drawdown) live in `risk.py` and are imported by `saa.py`, `black_litterman.py` and `backtest.py`.
-- The questionnaire (questions, points, thresholds at 1/3 and 2/3) is a first draft to be validated by the group; everything is in `QUESTIONS` in `src/profile.py`.
-- Black-Litterman: the strengths (1%, 2%, 4%), the tracking-error budgets (1%, 2%, 3%) and the momentum view (2%, confidence 40%) are first drafts, kept in constants at the top of `src/black_litterman.py`.
+- The questionnaire (questions, points, thresholds at 1/3 and 2/3, caps) was validated on 2026-11-27; everything is in `QUESTIONS` and `CAPS` in `src/profile.py`.
+- Black-Litterman: the strengths (1%, 2%, 4%) and the tracking-error budgets (1%, 2%, 3%) were validated on 2026-11-27; the momentum view (2%, confidence 40%) is still open. All are constants at the top of `src/black_litterman.py`.
 
 ## Known limits
 
 - Only the **momentum views** can be backtested: the client did not hold their views in the past. To say explicitly in the presentation.
 - Risk budgeting puts a lot of capital in low-volatility assets (see decision n° 2).
 - The estimation uses total return **indices**, not the ETFs: management fees, replication gap and transaction costs are not in the historical returns. To say in the presentation.
-- The history shown on the Portfolio page is today's weights on past returns, without currency hedging: it is not a backtest.
-- The backtest re-estimates Σ and the SAA on each 60-month window, but the risk budgets, the target volatilities and the market caps of the equity lines are today's: the backtest is not completely free of hindsight. Transaction costs are set to 0% for now.
+- The history shown on the Portfolio page is today's weights on past returns: it is not a backtest.
+- The backtest re-estimates Σ and the SAA on each 60-month window, but the risk budgets and the market caps of the equity lines are today's: the backtest is not completely free of hindsight. Transaction costs are set to 0% for now.
 - The Portfolio page (calendar year 2008, each month's S&P 500 sector weights, SAA) and the stress tests of the Analyses page (October 2007 to February 2009, today's sector weights, portfolio with views) do not use the same definitions, so their figures differ a little.
 - The common period starts in 2001-11 because of the S&P 500 real-estate sector.
 - Black-Litterman is sensitive: a small change of an expected return can move the weights a lot, which is why the tracking-error budget is a hard constraint. The prior also depends on the historical Sharpe ratio of the SAA, hence on the sample 2001-2026.

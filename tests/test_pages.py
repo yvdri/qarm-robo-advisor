@@ -39,7 +39,7 @@ def test_views_page_adds_a_view_and_shows_its_effect():
     assert not at.metric                                         # the figures are on the second screen
     at = [button for button in at.button if button.label == "Review portfolio impact →"][0].click().run()
     assert not at.exception
-    assert [metric.label for metric in at.metric] == ["Expected return", "Tracking error", "Information ratio", "Volatility"]   # no cash: it is the one of the SAA
+    assert [metric.label for metric in at.metric] == ["Expected return", "Tracking error", "Information ratio", "Volatility"]   # no cash: the portfolio is fully invested
     tracking_error = float(at.metric[1].value.strip("%")) / 100
     assert 0 < tracking_error <= 0.02                            # inside the budget of the Balanced profile
     helps = {metric.label: metric.help for metric in at.metric}  # each figure has a short help

@@ -158,7 +158,7 @@ elif analysis_tab == "Diversification":
     st.subheader("See how diversification works.")
     st.caption(
         "Measured on the assets actually held, with the 11 US sectors kept separate. "
-        "The aggregated US Large Cap Equity line and cash are excluded from concentration."
+        "The aggregated US Large Cap Equity line is excluded from concentration."
     )
     risk_weights = portfolio_taa["weights_held"]["With views"].copy()
     risk_covariance = portfolio_saa["S_held"].copy()
@@ -200,15 +200,10 @@ elif analysis_tab == "Stress tests":
     st.subheader("When markets turn against you.")
     st.caption(
         "Today's final portfolio weights are applied to historical monthly returns in the client's currency, "
-        "including cash and keeping the 11 US sectors separate. This is neither a genuine out-of-sample backtest nor a forecast."
+        "keeping the 11 US sectors separate. This is neither a genuine out-of-sample backtest nor a forecast."
     )
-    stress_returns, stress_cash = saa.client_returns(saa.load_returns(), currency)
-    if "Cash" in stress_returns.columns or not stress_returns.index.equals(stress_cash.index):
-        raise ValueError("stress-test asset and cash returns are not aligned")
-    stress_returns = stress_returns.copy()
-    stress_returns["Cash"] = stress_cash
+    stress_returns = saa.client_returns(saa.load_returns(), currency)[0]
     stress_weights = portfolio_taa["weights_held"]["With views"].copy()
-    stress_weights["Cash"] = portfolio_taa["cash"]["With views"]
     if set(stress_weights.index) != set(stress_returns.columns):
         raise ValueError("stress-test weights and returns do not contain the same labels")
     stress_weights = stress_weights.reindex(stress_returns.columns)

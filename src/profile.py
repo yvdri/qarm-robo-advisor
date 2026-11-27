@@ -11,8 +11,8 @@ but cannot afford losses stays prudent, and the reverse.
 
 Two answers are also caps, whatever the other points (CAPS): a short horizon caps the capacity
 (no time to wait for a recovery), and the largest acceptable loss caps the tolerance. The loss
-caps follow what each profile lost in 2008 (SAA, depending on the currency: -5 to -10%, -17 to
--22% and -30 to -35%): a client who accepts at most 15% stays Conservative.
+caps follow what each profile lost in 2008 (SAA, depending on the currency: -6 to -10%, -15 to
+-19% and -32 to -40%): a client who accepts at most 15% stays Conservative.
 
 The questions and their points are all in QUESTIONS, so they can be changed without touching the
 rest. No Streamlit import here.
@@ -62,8 +62,8 @@ CAPS = {
     },
     "max_loss": {
         "Less than 5%": ("Conservative", "you accept a loss of less than 5% in one year"),
-        "5% to 15%": ("Conservative", "you accept a loss of at most 15% in one year (a Balanced portfolio lost 17 to 22% in 2008)"),
-        "15% to 25%": ("Balanced", "you accept a loss of at most 25% in one year (a Dynamic portfolio lost 30 to 35% in 2008)"),
+        "5% to 15%": ("Conservative", "you accept a loss of at most 15% in one year (a Balanced portfolio lost 15 to 19% in 2008)"),
+        "15% to 25%": ("Balanced", "you accept a loss of at most 25% in one year (a Dynamic portfolio lost 32 to 40% in 2008)"),
     },
 }
 

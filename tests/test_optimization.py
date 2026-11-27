@@ -31,11 +31,11 @@ def test_no_views_final_portfolio_equals_saa(results, cur, profile):
 @pytest.mark.parametrize("cur", saa.CURRENCIES)
 @pytest.mark.parametrize("profile", saa.PROFILES)
 def test_constraints_are_respected(results, cur, profile):
-    """No short selling, the cash stays the one of the SAA, and the tracking error stays under the limit."""
+    """No short selling, still fully invested, and the tracking error stays under the limit."""
     taa = bl.build_taa(results[cur], profile, strong_views(results[cur]))
     x = taa["weights"]["With views"]
     assert x.min() >= -1e-8
-    assert np.isclose(taa["cash"]["With views"], taa["cash"]["SAA"], atol = 1e-6)
+    assert np.isclose(taa["weights"]["With views"].sum(), 1, atol = 1e-6)
     assert taa["te"] <= bl.TE_MAX[profile] + 1e-6
 
 
@@ -84,7 +84,7 @@ def test_a_positive_view_raises_the_weight_of_the_favoured_line(results):
 @pytest.mark.parametrize("a, b", [("Gold", "Commodities"), ("Emerging Markets Equity", "US Large Cap Equity"), ("Gov. Bonds", "Equity"),
                                   ("US Information Technology Sector", "US Health Care Sector")])
 def test_a_view_moves_only_its_two_markets(results, cur, a, b):
-    """The portfolio buys the first market and sells the second: the other lines and the cash do not move."""
+    """The portfolio buys the first market and sells the second: the other lines do not move."""
     res = results[cur]
     baskets = bl.view_baskets(res)
     taa = bl.build_taa(res, "Balanced", [bl.make_view(a, b, 0.02, 0.5, baskets)])
@@ -92,11 +92,11 @@ def test_a_view_moves_only_its_two_markets(results, cur, a, b):
     others = (baskets[a] == 0) & (baskets[b] == 0)
     assert tilt[baskets[a] > 0].sum() > 0 > tilt[baskets[b] > 0].sum()
     assert np.allclose(tilt[others], 0, atol = 1e-8)                    # the lines that no view is about keep their weight
-    assert np.isclose(taa["cash"]["With views"], taa["cash"]["SAA"], atol = 1e-6)
+    assert np.isclose(taa["weights"]["With views"].sum(), 1, atol = 1e-6)
 
 
 def test_a_sector_view_keeps_us_large_cap_and_the_other_markets(results):
-    """A sector view moves weight between two sectors inside US Large Cap: the markets shown and the cash do not move."""
+    """A sector view moves weight between two sectors inside US Large Cap: the markets shown do not move."""
     res = results["USD"]
     baskets = bl.view_baskets(res)
     taa = bl.build_taa(res, "Balanced", [bl.make_view("US Information Technology Sector", "US Health Care Sector", 0.02, 0.5, baskets)])
@@ -139,11 +139,11 @@ def test_a_view_stops_when_the_market_sold_is_empty(results):
 @pytest.mark.parametrize("cur", saa.CURRENCIES)
 @pytest.mark.parametrize("profile", saa.PROFILES)
 @pytest.mark.parametrize("a, b", [("Equity", "Gov. Bonds"), ("US Information Technology Sector", "US Health Care Sector"), ("Gold", "Portfolio")])
-def test_a_view_does_not_change_the_cash(results, cur, profile, a, b):
-    """Two classes, two sectors, or a market against the portfolio: the cash stays the one of the SAA."""
+def test_a_view_keeps_the_portfolio_fully_invested(results, cur, profile, a, b):
+    """Two classes, two sectors, or a market against the portfolio: the weights still add up to 1."""
     res = results[cur]
     taa = bl.build_taa(res, profile, [bl.make_view(a, b, 0.02, 0.6, bl.view_baskets(res, profile))])
-    assert np.isclose(taa["cash"]["With views"], taa["cash"]["SAA"], atol = 1e-8)
+    assert np.isclose(taa["weights"]["With views"].sum(), 1, atol = 1e-8)
 
 
 @pytest.mark.parametrize("cur", saa.CURRENCIES)
@@ -159,7 +159,7 @@ def test_a_view_between_two_lines_moves_only_these_two_by_equal_and_opposite_amo
 
 
 def test_a_view_against_the_portfolio_is_paid_by_everything_else_in_proportion_to_the_saa(results):
-    """"Gold beats the portfolio": Gold goes up, every other line goes down by the same share of its SAA weight, the cash stays."""
+    """"Gold beats the portfolio": Gold goes up, every other line goes down by the same share of its SAA weight."""
     res = results["CHF"]
     taa = bl.build_taa(res, "Balanced", [bl.make_view("Gold", "Portfolio", 0.02, 0.5, bl.view_baskets(res, "Balanced"))])
     w = taa["weights_held"]
@@ -167,7 +167,7 @@ def test_a_view_against_the_portfolio_is_paid_by_everything_else_in_proportion_t
     others = w["SAA"].drop("Gold")
     assert tilt["Gold"] > 0 and (tilt.drop("Gold") < 0).all()
     assert np.allclose(tilt.drop("Gold"), -tilt["Gold"] * others / others.sum(), atol = 3e-4)       # the solver stops a little before the exact optimum
-    assert np.isclose(taa["cash"]["With views"], taa["cash"]["SAA"], atol = 1e-8)
+    assert np.isclose(taa["weights"]["With views"].sum(), 1, atol = 1e-8)
 
 
 def test_the_tracking_error_limit_shrinks_the_bet_without_changing_its_direction(results):

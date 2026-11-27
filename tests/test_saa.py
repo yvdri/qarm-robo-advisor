@@ -20,32 +20,19 @@ def test_weights_sum_to_one(results, cur):
 
 
 @pytest.mark.parametrize("cur", saa.CURRENCIES)
-def test_volatility_reaches_the_target(results, cur):
-    """Cash is added until the volatility equals the target of the profile. Without leverage: if the target is out of
-    reach (Dynamic EUR, 11.8% fully invested), the cash is 0 and the volatility stays below the target."""
+def test_risk_rises_with_the_profile(results, cur):
+    """Fully invested, long only: the riskier the profile, the more equity and the higher the volatility."""
     res = results[cur]
-    x = res["line_weights"].drop(columns="Cash")
-    for p in saa.PROFILES:
-        vol = np.sqrt(x.loc[p] @ res["S_lines"] @ x.loc[p])
-        if res["weights"].loc[p, "Cash"] > 1e-9:
-            assert np.isclose(vol, saa.TARGET_VOL[p])
-        else:
-            assert vol <= saa.TARGET_VOL[p] + 1e-9
     assert (res["weights"] >= -1e-9).all().all()
-
-
-@pytest.mark.parametrize("cur", saa.CURRENCIES)
-def test_cash_falls_with_the_profile(results, cur):
-    """The riskier the profile, the less cash."""
-    cash = results[cur]["weights"]["Cash"]
-    assert cash["Conservative"] > cash["Balanced"] > cash["Dynamic"]
+    for column in [res["weights"]["Equity"], res["vol"]]:
+        assert column["Conservative"] < column["Balanced"] < column["Dynamic"]
 
 
 @pytest.mark.parametrize("cur", saa.CURRENCIES)
 def test_risk_contributions_match_the_budgets(results, cur):
-    """Without weights set by hand, the risk contributions of the classes are the budgets (cash has no risk)."""
+    """The risk contributions of the classes are the budgets, in every profile (0 for a class that is not held)."""
     rc = results[cur]["risk_classes"][saa.CLASSES]
-    for p in ["Conservative", "Balanced"]:
+    for p in saa.PROFILES:
         assert np.allclose(rc.loc[p], saa.BUDGETS.loc[p], atol=1e-6)
 
 
@@ -92,6 +79,16 @@ def test_currency_conversion_formula():
     assert np.allclose(R["Gold"], expected)
 
 
+def test_us_treasuries_are_hedged_for_chf_and_eur_clients():
+    """Hedged return = USD return + client's cash rate - US cash rate: the dollar does not move it."""
+    data = saa.load_returns()
+    for cur in ["CHF", "EUR"]:
+        R, cash = saa.client_returns(data, cur)
+        assert np.allclose(R[saa.HEDGED_LINE], data[saa.HEDGED_LINE] + cash - data[saa.CASH["USD"]])
+        unhedged = (1 + data[saa.HEDGED_LINE]) * (1 + data[saa.FX[cur]]) - 1
+        assert R[saa.HEDGED_LINE].std() < 0.7 * unhedged.std()             # about 6.7% a year against 10%
+
+
 def test_ledoit_wolf_covariance_is_symmetric_positive_definite():
     R, _ = saa.client_returns(saa.load_returns(), "CHF")
     S = saa.ledoit_wolf(R)
@@ -110,21 +107,19 @@ def test_us_line_is_shown_once(results, cur):
 
 
 @pytest.mark.parametrize("cur", saa.CURRENCIES)
-def test_shown_covariance_gives_the_target_vol(results, cur):
+def test_shown_covariance_gives_the_volatility_of_the_classes(results, cur):
     """S_lines = G' Sigma G: the lines shown give the same volatility as the classes."""
     res = results[cur]
-    x = res["line_weights"].drop(columns="Cash")
-    cov_classes = res["A_held"].T @ res["S_held"] @ res["A_held"]
+    x = res["line_weights"]
     for p in saa.PROFILES:
-        w = res["weights"].loc[p, saa.CLASSES]
-        assert np.isclose(np.sqrt(x.loc[p] @ res["S_lines"] @ x.loc[p]), np.sqrt(w @ cov_classes @ w))
+        assert np.isclose(np.sqrt(x.loc[p] @ res["S_lines"] @ x.loc[p]), res["vol"][p])
 
 
 @pytest.mark.parametrize("cur", saa.CURRENCIES)
 def test_risk_of_lines_adds_up_to_classes(results, cur):
     res = results[cur]
     in_class = (res["A"] > 0).astype(float)
-    assert np.allclose(res["risk_lines"].drop(columns="Cash") @ in_class, res["risk_classes"][saa.CLASSES])
+    assert np.allclose(res["risk_lines"] @ in_class, res["risk_classes"])
 
 
 def test_history_of_us_line_follows_sp500():

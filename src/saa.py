@@ -1,7 +1,8 @@
-"""SAA by risk budgeting with a maximum volatility: same steps as notebooks/03_saa.ipynb (see it for the explanations).
+"""SAA by risk budgeting: same steps as notebooks/03_saa.ipynb (see it for the explanations).
 
-Fixed risk budgets on 4 asset classes per profile (LN5), cash to bring the volatility down to the maximum of the profile. The 11 S&P 500 sectors
-are held, but every result shows them as one line "US Large Cap Equity". All figures are annualised.
+Fixed risk budgets on 4 asset classes per profile (LN5, LN6), fully invested: the volatility of each profile follows from
+its budgets, it is not a target. The 11 S&P 500 sectors are held, but every result shows them as one line
+"US Large Cap Equity". All figures are annualised.
 """
 
 from pathlib import Path
@@ -9,7 +10,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 from pypfopt.risk_models import CovarianceShrinkage
-from scipy.optimize import brentq, minimize
+from scipy.optimize import minimize
 
 from src import risk
 
@@ -31,6 +32,7 @@ USD_LINES = SECTORS + ["Europe Equity", "Japan Equity", "Emerging Markets Equity
 FX = {"CHF": "USD in CHF (FX return)", "EUR": "USD in EUR (FX return)"}
 LOCAL_BONDS = {"CHF": "Swiss Gov Bonds 7-10Y", "EUR": "Euro Gov Bonds 7-10Y"}
 CASH = {"USD": "USD Cash (T-Bill)", "CHF": "CHF Cash (SARON)", "EUR": "EUR Cash (EURIBOR 3M)"}
+HEDGED_LINE = "US Treasuries 7-10Y"          # hedged into the client's currency for a CHF or EUR client
 
 # Float-adjusted market caps (USD millions), MSCI factsheets of 30 Oct 2026
 ACWI_CAP, ACWI_IMI_CAP = 100_900_111.81, 112_785_959.87
@@ -38,13 +40,12 @@ EQUITY_CAPS = pd.Series({US_LINE: 0.6463 * ACWI_CAP, "Europe Equity": 13_716_143
                          "Emerging Markets Equity": 11_288_377.65,
                          "US Small Cap Equity": 0.6351 * ACWI_IMI_CAP - 0.6463 * ACWI_CAP})
 
-# Risk budgets of each profile (share of the risk of each class), weights set by hand, and maximum volatilities: cash is
-# added to stay at the maximum; if the portfolio fully invested is below it, there is no cash (no leverage)
+# Risk budgets of each profile (share of the risk of each class). A class with a budget of 0 is not held: risk budgeting
+# needs budgets above 0 (LN6). As in LN5 (Example 14), the
+# budgets were chosen once, so that a USD client gets about 6%, 8% and 12% of volatility, then kept fixed
 BUDGETS = pd.DataFrame([[0.45, 0.20, 0.25, 0.10],
                         [0.70, 0.05, 0.15, 0.10],
-                        [0.90, np.nan, 0.04, 0.06]], index=PROFILES, columns=CLASSES)
-FIXED = {"Conservative": {}, "Balanced": {}, "Dynamic": {"Gov. Bonds": 0.05}}
-TARGET_VOL = pd.Series([0.05, 0.08, 0.12], index=PROFILES)
+                        [0.90, 0.00, 0.04, 0.06]], index=PROFILES, columns=CLASSES)
 
 
 def load_returns(path=DATA_FILE):
@@ -59,11 +60,15 @@ def load_sector_weights(path=WEIGHTS_FILE):
     return w.div(w.sum(axis=1), axis=0)   # the file is rounded to 6 decimals
 
 
-# Returns of the lines and of cash in the client's currency (no hedging)
+# Returns of the lines and of cash in the client's currency. The lines are converted without hedging, except the US
+# Treasuries: the safe part of the portfolio should not carry the risk of the dollar, so they are hedged into the
+# client's currency. Hedging for one month earns the gap between the two short rates (covered interest parity):
+# hedged return = return in USD + client's cash rate - US cash rate
 def client_returns(data, cur):
     R = data[USD_LINES]
     if cur != "USD":
         R = (1 + R).mul(1 + data[FX[cur]], axis=0) - 1
+        R[HEDGED_LINE] = data[HEDGED_LINE] + data[CASH[cur]] - data[CASH["USD"]]
         R.insert(R.columns.get_loc("US Treasuries 7-10Y"), LOCAL_BONDS[cur], data[LOCAL_BONDS[cur]])
     return R, data[CASH[cur]]
 
@@ -136,28 +141,20 @@ def build_saa(cur, data=None, sector_weights=None, include_crisis_stats=True):
     A = by_line(A_held.T).T
     R = history_returns(R_held, sector_weights)
 
-    # Risk budgeting on the classes of each profile, then cash to reach the target volatility
+    # Risk budgeting on the classes of each profile that have a budget
     W = {}
     for p in PROFILES:
-        opt = [c for c in CLASSES if c not in FIXED[p]]
-        x = pd.Series(risk_budgeting(cov_matrix.loc[opt, opt], BUDGETS.loc[p, opt]), index=opt).reindex(CLASSES, fill_value=0.0)
-        x_fixed = pd.Series(FIXED[p], index=CLASSES).fillna(0.0)
-        k_max = 1 - x_fixed.sum()
-        vol_gap = lambda k: risk.portfolio_vol(k * x + x_fixed, cov_matrix) - TARGET_VOL[p]
-        k = k_max if vol_gap(k_max) <= 0 else brentq(vol_gap, 0, k_max)   # no leverage: target out of reach -> no cash
-        W[p] = pd.concat([pd.Series({"Cash": k_max - k}), k * x + x_fixed])
+        held = [c for c in CLASSES if BUDGETS.loc[p, c] > 0]
+        W[p] = pd.Series(risk_budgeting(cov_matrix.loc[held, held], BUDGETS.loc[p, held]), index=held).reindex(CLASSES, fill_value=0.0)
     W = pd.DataFrame(W).T
 
-    # Weights and risk contributions of the classes and of the lines (cash has no risk)
-    line_w = W[CLASSES] @ A.T
-    risk_classes = pd.DataFrame({p: risk.risk_contributions(W.loc[p, CLASSES], cov_matrix) for p in PROFILES}).T
+    # Weights and risk contributions of the classes and of the lines
+    line_w = W @ A.T
+    risk_classes = pd.DataFrame({p: risk.risk_contributions(W.loc[p], cov_matrix) for p in PROFILES}).T
     risk_lines = pd.DataFrame({p: risk.risk_contributions(line_w.loc[p], S_lines) for p in PROFILES}).T
-    line_w.insert(0, "Cash", W["Cash"])
-    risk_classes.insert(0, "Cash", 0.0)
-    risk_lines.insert(0, "Cash", 0.0)
 
     # History of today's portfolio (not a backtest)
-    history = pd.DataFrame({p: R @ line_w.loc[p, R.columns] + W.loc[p, "Cash"] * r_cash for p in PROFILES})
+    history = pd.DataFrame({p: R @ line_w.loc[p, R.columns] for p in PROFILES})
     stats_data = {
         "annualised return": 12 * history.mean(),
         "realised vol": history.std() * np.sqrt(12),
@@ -172,12 +169,12 @@ def build_saa(cur, data=None, sector_weights=None, include_crisis_stats=True):
     stats = pd.DataFrame(stats_data)
 
     return {
-        "weights": W, "line_weights": line_w, "target_vol": TARGET_VOL.copy(),
+        "weights": W, "line_weights": line_w, "vol": pd.Series({p: risk.portfolio_vol(W.loc[p], cov_matrix) for p in PROFILES}),
         "class_vol": pd.Series(np.sqrt(np.diag(cov_matrix)), index=CLASSES),
         "risk_classes": risk_classes, "risk_lines": risk_lines, "stats": stats, "history": history,
-        "line_class": pd.concat([pd.Series({"Cash": "Cash"}), A.idxmax(axis=1)]),
+        "line_class": A.idxmax(axis=1),
         "S_lines": S_lines, "mu_hat": 12 * R.mean(), "rf": 12 * r_cash.mean(), "A": A, "returns": R,
         "us_weights": us_weights,
         # The same at the level of the lines held (the 11 sectors apart), for the views (Black-Litterman)
-        "S_held": cov_held, "A_held": A_held, "held_weights": W[CLASSES] @ A_held.T,
+        "S_held": cov_held, "A_held": A_held, "held_weights": W @ A_held.T,
     }

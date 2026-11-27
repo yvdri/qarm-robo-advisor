@@ -24,7 +24,7 @@ ADDED = "#B59AFF"       # weight that the views add
 REMOVED = NEGATIVE      # weight that the views remove
 
 # One colour per asset class (data series): equity takes the accent, the others are clearly distinct
-CLASS_COLORS = {"Cash": "#64748B", "Equity": "#8B5CF6", "Gov. Bonds": "#38BDF8",
+CLASS_COLORS = {"Equity": "#8B5CF6", "Gov. Bonds": "#38BDF8",
                 "Credit": "#2DD4BF", "Alternatives": "#F5B86B"}
 
 # ---- Type and shape ------------------------------------------------------------------------------
@@ -99,11 +99,15 @@ def views_effect(taa, profile):
                    "Higher means your views are used more efficiently, according to you.")
     c4.metric("Volatility", f"{vol['With views']:.1%}", f"{round(100 * (vol['With views'] - vol['SAA']), 1) + 0.0:+.1f} pts",
               delta_color="off", delta_arrow="off",
-              help=f"How much the portfolio itself moves, per year (SAA: {vol['SAA']:.1%}). The small figure is the change against the SAA. "
-                   f"Maximum of your {profile} profile: {taa['target_vol']:.1%}.")
-    if vol["With views"] > taa["target_vol"] + 0.0005:                                          # alert 3
-        st.warning(f"With your views the volatility is {vol['With views']:.1%}, above the {taa['target_vol']:.1%} maximum of your {profile} profile.",
-                   title="More risk than your profile accepts")
+              help=f"How much the portfolio itself moves, per year (SAA: {vol['SAA']:.1%}). The small figure is the change against the SAA.")
+    if vol["With views"] > vol["SAA"] + 0.0005:                                                 # alert 3
+        st.info(f"Your views raise the volatility by {100 * (vol['With views'] - vol['SAA']):.1f} points, "
+                f"from {vol['SAA']:.1%} to {vol['With views']:.1%} a year.")
+
+
+def line_name(name, currency):
+    """Name shown to the client: the US Treasuries of a CHF or EUR client are hedged (see saa.client_returns)."""
+    return f"{name} (hedged)" if name == saa.HEDGED_LINE and currency != "USD" else name
 
 
 def page_label(text):

@@ -1,7 +1,7 @@
 """Risk of a portfolio: contributions, diversification, VaR/ES, probability of loss, stress tests (LN5, LN6).
 
-The only copy of these formulas: saa.py, black_litterman.py and backtest.py import them. Weights x hold the risky
-lines only (cash has no risk), all figures are annualised. Worked by hand in notebooks/05_analyses.ipynb.
+The only copy of these formulas: saa.py, black_litterman.py and backtest.py import them. Weights x add up to 1
+(the portfolio is fully invested), all figures are annualised. Worked by hand in notebooks/05_analyses.ipynb.
 """
 
 import numpy as np
@@ -69,7 +69,6 @@ def stress_test(x, returns, episodes):
     """Return of the portfolio x, weights kept fixed, over each episode: prod_t (1 + x' R_t) - 1.
 
     episodes: {label: (first month, last month)}, both months included, e.g. {"2022": ("2022-01", "2022-12")}.
-    Cash is a column of returns like the others, so x must add up to 1 with it.
     """
     portfolio = returns[x.index] @ x
     return pd.Series({label: (1 + portfolio.loc[start:end]).prod() - 1 for label, (start, end) in episodes.items()})

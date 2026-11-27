@@ -7,6 +7,6 @@ Rules (see the README, "Architecture rules"):
 
 Conventions:
 - ``saa.build_saa`` returns weights and covariances as labelled pandas objects (one label per line or class).
-- Weights ``x`` hold the risky lines only; cash is ``1 - x.sum()`` and stays out of the covariance matrix.
+- Weights ``x`` add up to 1: the SAA and the portfolio with views are fully invested (no cash line).
 - The 11 S&P 500 sectors are held, and shown as one line "US Large Cap Equity" (see ``saa.by_line``).
 """

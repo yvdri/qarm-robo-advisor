@@ -3,7 +3,7 @@
 We start from the SAA and work out the returns it assumes, mix them with the views to get new expected returns,
 and look for the portfolio that fits them without moving too far from the SAA. build_taa runs all of this.
 
-The choices that are ours (baskets, Q, omega, the tracking-error limit, fixed cash, relative views only) are
+The choices that are ours (baskets, Q, omega, the tracking-error limit, fully invested, relative views only) are
 explained at the end of notebooks/04_black_litterman.ipynb, in section 7. No Streamlit in this file.
 """
 
@@ -37,15 +37,14 @@ class View(NamedTuple):
 
 
 def historical_sharpe(x0, cov_matrix, mu_hat, rf):
-    """Sharpe ratio of the SAA on past data. Cash doesn't change it, so we use the risky part rescaled to 1."""
-    x_RB = x0 / x0.sum()
-    SR_x0 = (x_RB @ mu_hat - rf) / np.sqrt(x_RB @ cov_matrix @ x_RB)
+    """Sharpe ratio of the SAA on past data: its expected Sharpe ratio in the prior (LN4)."""
+    SR_x0 = (x0 @ mu_hat - rf) / np.sqrt(x0 @ cov_matrix @ x0)
     return SR_x0
 
 
 def implied_returns(x0, cov_matrix, SR_x0, rf):
     """The returns that make the SAA the best portfolio (implied_mu), and the risk aversion that goes with them."""
-    vol_x0 = np.sqrt(x0 @ cov_matrix @ x0)                              # volatility of the SAA, cash included
+    vol_x0 = np.sqrt(x0 @ cov_matrix @ x0)                              # volatility of the SAA
     implied_phi = SR_x0 / vol_x0
     implied_mu = rf + SR_x0 * (cov_matrix @ x0) / vol_x0
     return implied_phi, implied_mu
@@ -80,7 +79,7 @@ def view_baskets(saa_result, profile = None):
     """What a view can be about, as baskets: one column per choice, with the weight of each line held inside it.
 
     A class is its lines, US Large Cap is its 11 sectors (S&P 500 weights), a market or a sector is one line.
-    "Portfolio" is the SAA without its cash, rescaled to 1 (only added when the profile is given).
+    "Portfolio" is the SAA of the profile (only added when the profile is given).
     """
     A_held = saa_result["A_held"]
     held = A_held.index
@@ -90,8 +89,7 @@ def view_baskets(saa_result, profile = None):
     sectors = pd.DataFrame({name: (held == name).astype(float) for name in SECTORS}, index = held)
     baskets = pd.concat([A_held, markets, sectors], axis = 1)
     if profile is not None:
-        x0 = saa_result["held_weights"].loc[profile, held]
-        baskets[PORTFOLIO] = x0 / x0.sum()
+        baskets[PORTFOLIO] = saa_result["held_weights"].loc[profile, held]
     return baskets
 
 
@@ -195,7 +193,7 @@ def build_taa(saa_result, profile, views, te_max = None):
     S_held = saa_result["S_held"]
     lines = list(S_held.columns)                                         # lines held, the 11 sectors apart
     cov_matrix = S_held.values
-    x0 = saa_result["held_weights"].loc[profile, lines].values           # risky weights of the SAA
+    x0 = saa_result["held_weights"].loc[profile, lines].values           # weights of the SAA, they add up to 1
     rf = saa_result["rf"]
     te_max = TE_MAX[profile] if te_max is None else te_max
 
@@ -229,11 +227,8 @@ def build_taa(saa_result, profile, views, te_max = None):
         "weights_held": weights_held, "returns_held": returns_held,
         "views": pd.DataFrame({"view": [view.label for view in used], "prior": P @ implied_mu, "target": Q,
                                "confidence": confidence, "posterior": P @ mu_bar}),
-        "expected_return": pd.Series({"SAA": x0 @ mu_bar + (1 - x0.sum()) * rf,
-                                      "With views": optimized_weights @ mu_bar + (1 - optimized_weights.sum()) * rf}),
-        "cash": pd.Series({"SAA": 1 - x0.sum(), "With views": 1 - optimized_weights.sum()}),
+        "expected_return": pd.Series({"SAA": x0 @ mu_bar, "With views": optimized_weights @ mu_bar}),
         "vol": pd.Series({"SAA": np.sqrt(x0 @ cov_matrix @ x0), "With views": np.sqrt(optimized_weights @ cov_matrix @ optimized_weights)}),
-        "target_vol": saa_result["target_vol"][profile],
         "te": optimization.tracking_error(optimized_weights, x0, cov_matrix), "te_max": te_max,
         "SR_x0": SR_x0,
         "metrics": optimization.active_metrics(optimized_weights, x0, mu_bar, cov_matrix, rf),
