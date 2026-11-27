@@ -185,21 +185,6 @@ def test_class_baskets_sum_to_one(saa_result):
     assert np.isclose(sum(weight for name, weight in view.weights), 0)
 
 
-def test_momentum_view_is_top_third_against_bottom_third(saa_result):
-    """The third of the markets shown with the best momentum beats the third with the worst; US Large Cap counts as one market."""
-    R = saa_result["returns"]
-    top, bottom = bl.momentum_groups(R)
-    n = len(R.columns) // 3
-    assert len(top) == len(bottom) == n
-    momentum = bl.momentum_12_1(R)
-    assert momentum[top].min() >= momentum[bottom].max()          # every market of the top group did better than every one of the bottom group
-    baskets = bl.view_baskets(saa_result)
-    view = bl.momentum_view(R, baskets)
-    expected = (baskets[top].mean(axis = 1) - baskets[bottom].mean(axis = 1))
-    assert np.allclose(pd.Series(dict(view.weights)).reindex(baskets.index, fill_value = 0), expected)
-    assert np.isclose(sum(weight for name, weight in view.weights), 0)
-
-
 def test_baskets_live_on_the_lines_held(saa_result):
     """Every choice is a basket of the lines held that adds up to 1; US Large Cap is the S&P 500 basket of the sectors."""
     baskets = bl.view_baskets(saa_result)
@@ -219,20 +204,11 @@ def test_views_from_specs_drops_the_views_that_do_not_apply_to_the_client():
     assert len(views) == 1 and views[0].label.startswith("Gold beats")
 
 
-def test_momentum_skips_the_most_recent_month(saa_result):
-    """The return of the most recent month is not used."""
-    R = saa_result["returns"].copy()
-    before = bl.momentum_12_1(R)
-    R.iloc[-1] = R.iloc[-1] + 0.5
-    assert np.allclose(bl.momentum_12_1(R), before)
-
-
 def test_an_excluded_line_cannot_be_bought_by_a_view():
-    """The excluded lines are not offered, and the momentum view only ranks the markets that can be chosen."""
+    """The excluded lines are not offered, and a view on their class leaves them at 0."""
     res = saa.build_saa("USD", exclude=["US Energy Sector", "Gold"])
     baskets = bl.view_baskets(res, "Balanced")
     assert "Gold" not in baskets.columns and "US Energy Sector" not in baskets.columns
-    view = bl.momentum_view(res["returns"], baskets)
-    assert all(name not in ("Gold", "US Energy Sector") for name, _ in view.weights)
-    taa = bl.build_taa(res, "Balanced", [view])
+    views = [bl.make_view("Alternatives", "Credit", 0.04, 0.9, baskets), bl.make_view("Equity", bl.PORTFOLIO, 0.04, 0.9, baskets)]
+    taa = bl.build_taa(res, "Balanced", views)
     assert np.allclose(taa["weights_held"].loc[["Gold", "US Energy Sector"]], 0)

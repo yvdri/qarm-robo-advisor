@@ -254,26 +254,7 @@ def test_real_saa_backtest_uses_project_data_without_lookahead():
     assert np.allclose(result[[*held_returns.columns, "Cash"]].sum(axis=1), 1.0)
 
 
-def test_make_saa_bl_momentum_strategy_is_build_taa_with_the_momentum_view_only():
-    raw_data = saa.load_returns()
-    sector_weights = saa.load_sector_weights()
-    held_returns, cash_returns = saa.client_returns(raw_data, "CHF")
-    window = held_returns.index[100:160]
-
-    result = backtest.make_saa_bl_momentum_strategy(raw_data, sector_weights, "CHF", "Balanced")(
-        held_returns.loc[window], cash_returns.loc[window]
-    )
-
-    saa_result = backtest.saa_on_window(raw_data, sector_weights, "CHF", window)
-    view = backtest.bl.momentum_view(saa_result["returns"], backtest.bl.view_baskets(saa_result))
-    expected = backtest.bl.build_taa(saa_result, "Balanced", [view])["weights_held"]["With views"]
-    assert view.confidence == backtest.bl.MOMENTUM_CONFIDENCE
-    assert result.index.equals(held_returns.columns)
-    pd.testing.assert_series_equal(result, expected.reindex(held_returns.columns))
-
-
-
-def test_real_saa_and_bl_momentum_backtests_share_period_and_parameters():
+def test_real_saa_backtest_adds_up_and_starts_after_the_first_window():
     raw_data = saa.load_returns()
     sector_weights = saa.load_sector_weights()
     held_returns, cash_returns = saa.client_returns(raw_data, "USD")
@@ -286,44 +267,17 @@ def test_real_saa_and_bl_momentum_backtests_share_period_and_parameters():
         rebalance_every_months=3,
         cost_rate=0.0,
     )
-    bl_result = backtest.run_backtest(
-        held_returns,
-        cash_returns,
-        backtest.make_saa_bl_momentum_strategy(
-            raw_data,
-            sector_weights,
-            "USD",
-            "Balanced",
-        ),
-        window_months=60,
-        rebalance_every_months=3,
-        cost_rate=0.0,
-    )
 
-    assert saa_result.index.equals(bl_result.index)
     assert saa_result.index.equals(held_returns.index[60:])
     assert np.isfinite(saa_result.to_numpy(dtype=float)).all()
-    assert np.isfinite(bl_result.to_numpy(dtype=float)).all()
-    assert np.allclose(
-        saa_result[[*held_returns.columns, "Cash"]].sum(axis=1),
-        1.0,
-    )
-    assert np.allclose(
-        bl_result[[*held_returns.columns, "Cash"]].sum(axis=1),
-        1.0,
-    )
-
-    for result in (saa_result, bl_result):
-        first_date = result.index[0]
-        expected_return = (
-            result.loc[first_date, held_returns.columns].to_numpy(dtype=float)
-            @ held_returns.loc[first_date].to_numpy(dtype=float)
-            + result.loc[first_date, "Cash"] * cash_returns.loc[first_date]
-        )
-        assert np.isclose(result.loc[first_date, "net_return"], expected_return)
+    assert np.allclose(saa_result[[*held_returns.columns, "Cash"]].sum(axis=1), 1.0)
+    assert np.allclose(saa_result["Cash"].iloc[[0, 3, 6]], 0.0, atol=1e-8)           # fully invested on rebalancing dates
+    first_date = saa_result.index[0]
+    expected_return = saa_result.loc[first_date, held_returns.columns].to_numpy(dtype=float) @ held_returns.loc[first_date].to_numpy(dtype=float)
+    assert np.isclose(saa_result.loc[first_date, "net_return"], expected_return, atol=1e-10)
 
 
-def test_saa_and_bl_use_detailed_held_asset_labels_without_us_double_counting():
+def test_saa_uses_detailed_held_asset_labels_without_us_double_counting():
     raw_data = saa.load_returns()
     sector_weights = saa.load_sector_weights()
     held_returns, cash_returns = saa.client_returns(raw_data, "USD")
@@ -339,14 +293,7 @@ def test_saa_and_bl_use_detailed_held_asset_labels_without_us_double_counting():
         "USD",
         "Balanced",
     )(estimation_returns, estimation_cash)
-    bl_weights = backtest.make_saa_bl_momentum_strategy(
-        raw_data,
-        sector_weights,
-        "USD",
-        "Balanced",
-    )(estimation_returns, estimation_cash)
-
-    for weights in (saa_weights, bl_weights):
+    for weights in (saa_weights,):
         assert weights.index.equals(held_returns.columns)
         assert set(saa.SECTORS).issubset(weights.index)
         assert saa.US_LINE not in weights.index
@@ -420,7 +367,7 @@ def test_run_backtest_charges_turnover_on_held_sector_labels():
     )
 
 
-def test_saa_and_bl_handle_all_client_currencies_with_cash():
+def test_saa_handles_all_client_currencies():
     raw_data = saa.load_returns()
     sector_weights = saa.load_sector_weights()
 
@@ -429,10 +376,7 @@ def test_saa_and_bl_handle_all_client_currencies_with_cash():
         estimation_returns = held_returns.iloc[1:61]
         estimation_cash = cash_returns.iloc[1:61]
 
-        for factory in (
-            backtest.make_saa_strategy,
-            backtest.make_saa_bl_momentum_strategy,
-        ):
+        for factory in (backtest.make_saa_strategy,):
             weights = factory(
                 raw_data,
                 sector_weights,
@@ -474,7 +418,8 @@ def test_benchmark_returns_use_acwi_and_7_10y_government_bonds_in_client_currenc
         assert np.isclose(benchmark.iloc[0][backtest.BENCHMARK_ACWI], expected_acwi)
 
 
-def test_6040_strategy_targets_allocation_and_drifts_between_rebalances():
+def test_benchmark_strategy_targets_allocation_and_drifts_between_rebalances():
+    e = backtest.BENCHMARK_EQUITY["Balanced"]
     index = pd.period_range("2020-01", periods=64, freq="M")
     returns = pd.DataFrame(
         {
@@ -488,27 +433,21 @@ def test_6040_strategy_targets_allocation_and_drifts_between_rebalances():
     result = backtest.run_backtest(
         returns,
         cash_returns,
-        backtest.make_6040_strategy(),
+        backtest.make_benchmark_strategy("Balanced"),
         window_months=60,
         rebalance_every_months=3,
         cost_rate=0.0,
     )
 
-    assert np.isclose(result.iloc[0][backtest.BENCHMARK_ACWI], 0.60)
-    assert np.isclose(result.iloc[0][backtest.BENCHMARK_BOND], 0.40)
-    assert np.isclose(
-        result.iloc[1][backtest.BENCHMARK_ACWI],
-        0.60 * 1.10 / 1.06,
-    )
-    assert np.isclose(result.iloc[3][backtest.BENCHMARK_ACWI], 0.60)
-    assert np.isclose(result.iloc[3][backtest.BENCHMARK_BOND], 0.40)
-    assert np.isclose(result.iloc[3]["turnover"], 2 * abs(
-        0.60
-        - (0.60 * 1.10**3) / (0.60 * 1.10**3 + 0.40)
-    ))
+    assert np.isclose(result.iloc[0][backtest.BENCHMARK_ACWI], e)
+    assert np.isclose(result.iloc[0][backtest.BENCHMARK_BOND], 1 - e)
+    assert np.isclose(result.iloc[1][backtest.BENCHMARK_ACWI], e * 1.10 / (e * 1.10 + 1 - e))
+    assert np.isclose(result.iloc[3][backtest.BENCHMARK_ACWI], e)
+    assert np.isclose(result.iloc[3][backtest.BENCHMARK_BOND], 1 - e)
+    assert np.isclose(result.iloc[3]["turnover"], 2 * abs(e - (e * 1.10**3) / (e * 1.10**3 + 1 - e)))
 
 
-def test_6040_strategy_is_profile_independent_and_uses_only_prior_data():
+def test_benchmark_strategy_uses_only_prior_data():
     index = pd.period_range("2020-01", periods=64, freq="M")
     returns = pd.DataFrame(
         {
@@ -522,7 +461,7 @@ def test_6040_strategy_is_profile_independent_and_uses_only_prior_data():
 
     def strategy(estimation_returns, estimation_cash):
         calls.append(estimation_returns.index.copy())
-        return backtest.make_6040_strategy()(estimation_returns, estimation_cash)
+        return backtest.make_benchmark_strategy("Balanced")(estimation_returns, estimation_cash)
 
     result = backtest.run_backtest(
         returns,
@@ -537,12 +476,11 @@ def test_6040_strategy_is_profile_independent_and_uses_only_prior_data():
     assert len(calls) == 2
     assert calls[0][-1] < result.index[0]
     assert calls[1][-1] < result.index[3]
-    assert backtest.make_6040_strategy()(returns.iloc[:60], cash_returns.iloc[:60]).equals(
-        backtest.make_6040_strategy()(returns.iloc[:60], cash_returns.iloc[:60])
-    )
+    for profile, equity in backtest.BENCHMARK_EQUITY.items():
+        assert backtest.make_benchmark_strategy(profile)(returns.iloc[:60], cash_returns.iloc[:60]).tolist() == [equity, 1 - equity]
 
 
-def test_real_6040_backtests_align_with_saa_period_for_all_currencies():
+def test_real_benchmark_backtests_align_with_saa_period_for_all_currencies():
     raw_data = saa.load_returns()
 
     for currency in saa.CURRENCIES:
@@ -550,7 +488,7 @@ def test_real_6040_backtests_align_with_saa_period_for_all_currencies():
         result = backtest.run_backtest(
             benchmark_returns,
             cash_returns,
-            backtest.make_6040_strategy(),
+            backtest.make_benchmark_strategy("Dynamic"),
             window_months=60,
             rebalance_every_months=3,
             cost_rate=0.0,

@@ -1,4 +1,4 @@
-"""Rolling backtest: the SAA, the SAA + Black-Litterman with the momentum view, and a 60/40 benchmark (LN2, LN3).
+"""Rolling backtest: the SAA of the profile against a benchmark with about the same risk (LN2, LN3).
 
 At each rebalancing date t (every 3 months, after a first window of 60 months):
 1. the weights are computed ONLY from the 60 previous months (no look-ahead);
@@ -6,22 +6,24 @@ At each rebalancing date t (every 3 months, after a first window of 60 months):
    (cash is not billed); cost = c TO_t, taken from the next monthly return. No cap on the turnover.
 Between two dates the weights drift with the returns. Net return of month t+1: x_t' R_t+1 + (1 - 1'x_t) r_t+1 - cost.
 
-Only the momentum view can be replayed: the client did not hold their views in the past. A strategy is a function
-(estimation returns, estimation cash returns) -> risky weights. Worked by hand in notebooks/05_analyses.ipynb.
+The client's views cannot be replayed: they did not hold them in the past. A strategy is a function
+(estimation returns, estimation cash returns) -> weights. Worked by hand in notebooks/05_analyses.ipynb.
 """
 
 import numpy as np
 import pandas as pd
 
-from src import black_litterman as bl
 from src import risk, saa
 
 BENCHMARK_ACWI = "World Equity (ACWI)"
 BENCHMARK_BOND = "Government Bonds 7-10Y"
+# Benchmark of each profile: share of world equity, the rest in government bonds 7-10Y. Their past volatility is close to
+# the one of the SAA of the profile (USD: 6.2 / 8.0 / 12.2% against 6.6 / 8.4 / 13.2%), so they take about the same risk
+BENCHMARK_EQUITY = {"Conservative": 0.30, "Balanced": 0.50, "Dynamic": 0.80}
 
 
 def benchmark_returns(raw_data, currency):
-    """Returns of the 60/40 lines (MSCI ACWI, government bonds 7-10Y) and of cash, in the client's currency.
+    """Returns of the benchmark lines (MSCI ACWI, government bonds 7-10Y) and of cash, in the client's currency.
 
     ACWI is in USD, so it is converted like the other lines (no hedging); the local bonds are already in the currency.
     """
@@ -32,9 +34,16 @@ def benchmark_returns(raw_data, currency):
     return pd.DataFrame({BENCHMARK_ACWI: acwi, BENCHMARK_BOND: bonds}), raw_data[saa.CASH[currency]]
 
 
-def make_6040_strategy():
-    """60% world equity and 40% government bonds at each rebalancing, whatever the profile and the past."""
-    return lambda estimation_returns, estimation_cash: pd.Series([0.60, 0.40], index=[BENCHMARK_ACWI, BENCHMARK_BOND])
+def benchmark_name(profile):
+    """"Benchmark 50/50": equity / bonds, in % of the portfolio."""
+    equity = BENCHMARK_EQUITY[profile]
+    return f"Benchmark {100 * equity:.0f}/{100 * (1 - equity):.0f}"
+
+
+def make_benchmark_strategy(profile):
+    """The weights of the benchmark of the profile at each rebalancing, whatever the past."""
+    equity = BENCHMARK_EQUITY[profile]
+    return lambda estimation_returns, estimation_cash: pd.Series([equity, 1 - equity], index=[BENCHMARK_ACWI, BENCHMARK_BOND])
 
 
 def saa_on_window(raw_data, sector_weights, currency, dates, exclude=()):
@@ -53,16 +62,6 @@ def make_saa_strategy(raw_data, sector_weights, currency, profile, exclude=()):
     def strategy(estimation_returns, estimation_cash):
         saa_result = saa_on_window(raw_data, sector_weights, currency, estimation_returns.index, exclude)
         return saa_result["held_weights"].loc[profile, estimation_returns.columns]
-    return strategy
-
-
-def make_saa_bl_momentum_strategy(raw_data, sector_weights, currency, profile, exclude=()):
-    """The SAA of each window, tilted by the momentum view only (bl.momentum_view), under the TE limit of the profile."""
-    def strategy(estimation_returns, estimation_cash):
-        saa_result = saa_on_window(raw_data, sector_weights, currency, estimation_returns.index, exclude)
-        view = bl.momentum_view(saa_result["returns"], bl.view_baskets(saa_result))
-        taa_result = bl.build_taa(saa_result, profile, [view])
-        return taa_result["weights_held"]["With views"].reindex(estimation_returns.columns)
     return strategy
 
 

@@ -18,9 +18,7 @@ from src.saa import CLASSES, SECTORS, US_LINE, by_line
 TAU = 0.05                                                  # any value gives the same result: it cancels out (see omega_from_confidence)
 TE_MAX = {"Conservative": 0.01, "Balanced": 0.02, "Dynamic": 0.03}          # tracking error limit of each profile
 STRENGTHS = {"Slightly": 0.01, "Moderately": 0.02, "Strongly": 0.04}        # what the three strengths mean, per year
-MOMENTUM_SIZE = 0.02                                        # momentum view: the top third beats the bottom third by 2% more than assumed
-MOMENTUM_CONFIDENCE = 0.4
-PORTFOLIO = "Portfolio"                                     # the risky part of the SAA, rescaled to 1: "a beats the rest of the portfolio"
+PORTFOLIO = "Portfolio"                                     # the SAA of the profile: "a beats the rest of the portfolio"
 
 
 class View(NamedTuple):
@@ -164,30 +162,6 @@ def build_views(views, lines, implied_mu):
     Q = np.array([P[k] @ implied_mu + view.size for k, view in enumerate(views)])
     confidence = np.array([view.confidence for view in views])
     return P, Q, confidence
-
-
-def momentum_12_1(R):
-    """Return of each line over the last 12 months, without the most recent month."""
-    momentum = (1 + R.iloc[-12:-1]).prod() - 1
-    return momentum
-
-
-def momentum_groups(R):
-    """The third of the markets with the best momentum, and the third with the worst."""
-    ranking = momentum_12_1(R).sort_values(ascending = False)
-    n = len(ranking) // 3                                                # number of markets in the top and in the bottom group
-    return list(ranking.index[:n]), list(ranking.index[-n:])
-
-
-def momentum_view(R, baskets, size = MOMENTUM_SIZE, confidence = MOMENTUM_CONFIDENCE):
-    """A ready-made view for a client with no opinion: the best third of the markets beats the worst third.
-
-    Only the markets that can be chosen (not excluded by the client) are ranked.
-    """
-    top, bottom = momentum_groups(R[[name for name in R.columns if name in baskets.columns]])
-    p = baskets[top].mean(axis = 1) - baskets[bottom].mean(axis = 1)
-    weights = tuple((name, weight) for name, weight in p.items() if weight != 0)
-    return View("Momentum: top third beats bottom third", weights, size, confidence)
 
 
 def build_taa(saa_result, profile, views, te_max = None):

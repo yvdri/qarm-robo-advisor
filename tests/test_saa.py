@@ -194,3 +194,12 @@ def test_some_exclusions_are_refused():
     for exclude in [["US Treasuries 7-10Y"], saa.SECTORS, saa.ALTERNATIVES]:
         with pytest.raises(ValueError):
             saa.build_saa("USD", exclude=exclude)
+
+
+def test_hedge_all_hedges_every_line_in_dollars_and_nothing_else():
+    """For the currency tab: every USD line hedged the same way as the Treasuries; the local bonds do not move."""
+    data = saa.load_returns()
+    R, cash = saa.client_returns(data, "CHF", hedge_all=True)
+    assert np.allclose(R[saa.USD_LINES], data[saa.USD_LINES].add(cash - data[saa.CASH["USD"]], axis=0))
+    assert np.allclose(R[saa.LOCAL_BONDS["CHF"]], data[saa.LOCAL_BONDS["CHF"]])
+    assert np.allclose(saa.client_returns(data, "USD", hedge_all=True)[0], saa.client_returns(data, "USD")[0])

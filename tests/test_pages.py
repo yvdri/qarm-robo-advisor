@@ -147,9 +147,10 @@ def test_every_screen_of_the_portfolio_page_runs(currency, screen):
     assert not run_page("3_Portfolio.py", currency=currency, view_specs=SPECS, portfolio_screen=screen).exception
 
 
-@pytest.mark.parametrize("tab", ["Risk analysis", "Diversification", "Stress tests", "Backtest"])
-def test_every_tab_of_the_analyses_page_runs(tab):
-    at = run_page("4_Analyses.py", view_specs=SPECS, analysis_tab=tab)
+@pytest.mark.parametrize("currency", ["USD", "CHF"])
+@pytest.mark.parametrize("tab", ["Risk analysis", "Diversification", "Stress tests", "Backtest", "Currency"])
+def test_every_tab_of_the_analyses_page_runs(tab, currency):
+    at = run_page("4_Analyses.py", currency=currency, view_specs=SPECS, analysis_tab=tab)
     assert not at.exception
 
 

@@ -177,4 +177,10 @@ def test_stress_test_includes_cash_and_does_not_normalize_weights():
     assert np.isclose(result.loc["episode"], expected)
 
 
-
+def test_recovery_months_counts_from_the_start_of_the_episode():
+    returns = pd.DataFrame({"A": [-0.10, -0.10, 0.10, 0.10, 0.05, 0.0]}, index=pd.period_range("2020-01", periods=6, freq="M"))
+    x = pd.Series({"A": 1.0})
+    # wealth 0.90, 0.81, 0.891, 0.980, 1.029: back above 1 in the 5th month
+    assert risk.recovery_months(x, returns, "2020-01", "2020-02") == 5
+    assert risk.recovery_months(x, returns, "2020-05", "2020-06") == 0      # never below its starting value
+    assert risk.recovery_months(x, returns.iloc[:4], "2020-01", "2020-02") is None   # still below at the end of the data

@@ -66,12 +66,14 @@ def load_sector_weights(path=WEIGHTS_FILE):
 # Returns of the lines and of cash in the client's currency. The lines are converted without hedging, except the US
 # Treasuries: the safe part of the portfolio should not carry the risk of the dollar, so they are hedged into the
 # client's currency. Hedging for one month earns the gap between the two short rates (covered interest parity):
-# hedged return = return in USD + client's cash rate - US cash rate
-def client_returns(data, cur):
+# hedged return = return in USD + client's cash rate - US cash rate. hedge_all=True hedges every line in USD the same
+# way (the Analyses page compares the portfolio with this fully hedged version)
+def client_returns(data, cur, hedge_all=False):
     R = data[USD_LINES]
     if cur != "USD":
         R = (1 + R).mul(1 + data[FX[cur]], axis=0) - 1
-        R[HEDGED_LINE] = data[HEDGED_LINE] + data[CASH[cur]] - data[CASH["USD"]]
+        hedged = USD_LINES if hedge_all else [HEDGED_LINE]
+        R[hedged] = data[hedged].add(data[CASH[cur]] - data[CASH["USD"]], axis=0)
         R.insert(R.columns.get_loc("US Treasuries 7-10Y"), LOCAL_BONDS[cur], data[LOCAL_BONDS[cur]])
     return R, data[CASH[cur]]
 

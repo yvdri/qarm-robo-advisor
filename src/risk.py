@@ -74,6 +74,17 @@ def stress_test(x, returns, episodes):
     return pd.Series({label: (1 + portfolio.loc[start:end]).prod() - 1 for label, (start, end) in episodes.items()})
 
 
+def recovery_months(x, returns, start, end):
+    """Months from the start of an episode until the portfolio x is back to its starting value, after its lowest point
+    in the episode. 0 if it never lost money, None if it is still below at the end of the data."""
+    wealth = (1 + returns.loc[start:, x.index] @ x).cumprod()
+    trough = wealth.loc[:end].idxmin()
+    if wealth[trough] >= 1:
+        return 0
+    back = wealth.loc[trough:] >= 1
+    return int(wealth.index.get_loc(back.idxmax())) + 1 if back.any() else None
+
+
 def max_drawdown(portfolio_returns):
     """Largest fall from a peak of the wealth V_t = prod (1 + R_u), starting at 1, as a negative number."""
     wealth = (1 + portfolio_returns).cumprod()
