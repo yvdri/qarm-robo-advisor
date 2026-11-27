@@ -333,8 +333,9 @@ Implemented in `src/saa.py`, explained step by step in `notebooks/03_saa.ipynb`.
    | Dynamic | 90% | 5% of capital, set by hand | 4% | 6% | 12% |
 
    As in LN5 (Example 14), the budgets stay fixed and the weights adapt to the risk measured, so they depend on the currency
-   of the client. In the Dynamic profile, government bonds are set at 5% by hand: with a small budget, risk budgeting would
-   still put about 25% in them (low volatility, negative correlation with equities) and the profile could not reach its target.
+   of the client. In the Dynamic profile, government bonds are set at 5% by hand: with a budget of 5%, as in the Balanced
+   profile, risk budgeting would put 25 to 32% in them (low volatility, almost no correlation with equities) and the profile
+   could not reach its target (9.4% fully invested in USD).
 5. **Risk budgeting** (LN5): `y* = argmin ½ yᵀΣy − Σ bᵢ ln yᵢ`, then `x_RB = y* / Σ y*`.
 6. **Cash**: the risky weights are scaled by `k` so that the volatility equals the target, and the rest is cash, without leverage (if the target were out of reach, cash would be 0 and the volatility below the target). With these budgets the targets are reached in the three currencies, except Dynamic EUR (11.8% fully invested, so no cash); the riskier the profile, the less cash. For a USD client: cash 24 / 5 / 4% and equity 18 / 39 / 70% of the capital.
 
