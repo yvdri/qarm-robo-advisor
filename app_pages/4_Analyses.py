@@ -23,7 +23,7 @@ currency = st.session_state["currency"]
 AMOUNT = 100                                                 # every figure is shown for this amount, as on the Portfolio page
 HORIZONS = [1, 2, 3, 5, 7, 10, 15, 20]
 FIRST_HORIZON = {"In less than 3 years": 2, "In 3 to 7 years": 5, "In more than 7 years": 10}   # answer of the questionnaire
-CHANCES = {"1 chance in 20": 0.95, "1 chance in 100": 0.99}  # how bad the "bad case" is (confidence of the VaR)
+CHANCES = {"95%": 0.95, "99%": 0.99}  # confidence level of the VaR and ES
 STRESS_EPISODES = {
     "Global Financial Crisis": ("2007-10", "2009-02"),
     "COVID-19": ("2020-02", "2020-03"),
@@ -78,25 +78,44 @@ def get_backtest_results(currency, profile, exclude):
 
 
 st.markdown(
-    "<div id='analysis-top'></div><div class='analysis-heading'>"
-    "<div class='analysis-eyebrow'>YOUR PORTFOLIO ANALYTICS</div>"
+    "<div id='analysis-top'></div><div class='analysis-heading'><div class='analysis-title-row'>"
     "<h1>Understand your portfolio.</h1>"
-    f"<p>What could happen to {money(AMOUNT)} invested in your portfolio: its risks, its diversification, "
-    "the past crises, its history and the effect of the currency.</p>"
-    f"<span class='portfolio-meta'>{profile} profile · {currency}</span></div>",
+    f"<span class='portfolio-meta'>{profile} profile · {currency}</span></div></div>",
     unsafe_allow_html=True,
 )
 st.markdown(
     f"""
     <style>
-    .analysis-heading {{ margin: -0.55rem 0 0.85rem; }}
-    .analysis-eyebrow {{ color: #B59AFF; font-size: 0.72rem; letter-spacing: 0.16em; font-weight: 700; }}
-    .analysis-heading h1 {{ margin: 0.2rem 0 0.2rem; }}
+    .analysis-heading {{ margin: -0.4rem 0 0.2rem; }}
+    .analysis-title-row {{ display: flex; align-items: baseline; justify-content: space-between; gap: 1rem; }}
+    .analysis-heading h1 {{ margin: 0; font-size: clamp(1.9rem, 3vw, 2.55rem); line-height: 1.05; }}
+    .analysis-heading .portfolio-meta {{ color: #AAA0BD; font-size: 0.86rem; white-space: nowrap; }}
     .analysis-heading p {{ color: #AAA0BD; margin: 0; }}
     .analysis-takeaway {{ background: {ui.PANEL}; border: 1px solid {ui.LINE}; border-left: 4px solid {ui.ACCENT};
         border-radius: 14px; padding: 0.9rem 1.1rem; margin: 0.4rem 0 1rem; line-height: 1.55; }}
     .analysis-takeaway b {{ color: {ui.TEXT}; }}
+    .section-heading {{ margin: -0.25rem 0 0.35rem; }}
+    .section-heading h2 {{ margin: 0 0 0.1rem; font-size: 1.45rem; line-height: 1.15; }}
+    .section-heading p {{ color: {ui.MUTED}; margin: 0; line-height: 1.4; }}
+    .analysis-card {{ background: {ui.PANEL}; border: 1px solid {ui.LINE}; border-radius: 14px; box-sizing: border-box; }}
+    .stress-card-grid {{ display: grid; grid-template-columns: repeat(3, 1fr); gap: 0.75rem; margin: 0.3rem 0 0.55rem; }}
+    .stress-card {{ min-height: 226px; padding: 0.8rem 0.95rem; }}
+    .stress-card-title {{ color: {ui.TEXT}; font-weight: 650; font-size: 0.95rem; }}
+    .stress-card-dates {{ color: {ui.MUTED}; font-size: 0.8rem; margin-top: 0.3rem; }}
+    .stress-value {{ color: {ui.TEXT}; font-size: 2.05rem; font-weight: 700; line-height: 1.05; margin-top: 0.8rem; }}
+    .stress-return {{ font-size: 1.5rem; font-weight: 700; margin-top: 0.2rem; }}
+    .stress-divider {{ border-top: 1px solid {ui.LINE}; margin: 0.65rem 0 0.5rem; }}
+    .stress-label {{ color: {ui.MUTED}; font-size: 0.78rem; margin-top: 0.42rem; }}
+    .stress-detail {{ color: {ui.TEXT}; font-size: 0.88rem; font-weight: 600; margin-top: 0.08rem; }}
+    .backtest-card-grid {{ display: grid; grid-template-columns: repeat(2, 1fr); gap: 0.9rem; margin: 0.3rem 0 0.55rem; }}
+    .backtest-card {{ min-height: 164px; padding: 0.85rem 1rem; }}
+    .backtest-card-title {{ font-size: 0.9rem; font-weight: 700; letter-spacing: 0.04em; }}
+    .backtest-final-value {{ color: {ui.TEXT}; font-size: 2.25rem; font-weight: 700; line-height: 1.05; margin: 0.28rem 0 0.6rem; }}
+    .backtest-card-row {{ display: flex; justify-content: space-between; gap: 1rem; border-top: 1px solid {ui.LINE}; padding-top: 0.45rem; margin-top: 0.4rem; color: {ui.MUTED}; font-size: 0.82rem; }}
+    .backtest-card-row strong {{ color: {ui.TEXT}; font-size: 0.9rem; }}
+    @media (max-width: 800px) {{ .stress-card-grid, .backtest-card-grid {{ grid-template-columns: 1fr; }} }}
     [data-testid="stMetric"] {{ min-height: 112px; }}
+    [data-testid="stRadio"] {{ margin-top: -0.2rem; margin-bottom: 0.15rem; }}
     [data-testid="stRadio"] > div {{ gap: 0.35rem; }}
     [data-testid="stRadio"] label {{ border: 1px solid #302440; border-radius: 10px; padding: 0.38rem 0.65rem; }}
     </style>
@@ -120,32 +139,70 @@ analysis_tab = st.radio(
 )
 
 if analysis_tab == "Risk analysis":
-    st.subheader("What could happen to your money.")
-    controls = st.columns(2)
+    st.markdown(
+        f"""
+        <style>
+        .risk-section {{ margin-top: -0.3rem; }}
+        .risk-section h2 {{ margin: 0 0 0.08rem; font-size: 1.45rem; line-height: 1.15; }}
+        .risk-card-caption {{ color: {ui.MUTED}; font-size: 0.78rem; line-height: 1.28; min-height: 2.1rem; margin-top: -0.65rem; }}
+        .risk-chart-title {{ margin: 0 0 -0.35rem; font-size: 1.05rem; font-weight: 650; }}
+        [data-testid="stMetric"] {{ min-height: 104px; padding: 0.7rem 0.85rem; }}
+        [data-testid="stMetricLabel"] {{ min-height: 1.2rem; }}
+        </style>
+        <div class="risk-section">
+          <h2>What could happen to your money.</h2>
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
+    controls = st.columns([1.05, 0.95])
     horizon = controls[0].select_slider(
         "Investment horizon", options=HORIZONS, value=FIRST_HORIZON.get(st.session_state.get("answers", {}).get("horizon"), 5),
         format_func=years_text, key="risk_years",
         help="Starts at the horizon you gave in the questionnaire.",
     )
-    chance = controls[1].radio("Bad case", list(CHANCES), horizontal=True, key="risk_chance",
-                               help="How unlikely the bad case is: 1 chance in 20 is the 95% Value at Risk, 1 in 100 the 99% one.")
+    chance = controls[1].radio(
+        "Confidence level", list(CHANCES), horizontal=True, key="risk_chance",
+        help="95% or 99% confidence level for the adverse outcome estimate.",
+    )
     alpha = CHANCES[chance]
 
     expected = AMOUNT * (1 + mu_p * horizon)
     bad = AMOUNT * (1 - risk.gaussian_var(mu_p, sigma_p, horizon, alpha))         # the VaR, as what is left
     bad_average = AMOUNT * (1 - risk.gaussian_es(mu_p, sigma_p, horizon, alpha))  # the ES, as what is left
     loss = risk.loss_probability(mu_p, sigma_p, horizon)
-    takeaway(
-        f"Invest {money(AMOUNT)} for {years_text(horizon)}: you can expect about <b>{money(expected)}</b>. "
-        f"In a bad case ({chance}) you would have <b>{money(bad)}</b> or less, and {money(bad_average)} on average "
-        f"in those cases. The probability of ending below {money(AMOUNT)} is <b>{loss:.0%}</b>."
-    )
+
+    def probability_text(value):
+        """Readable probability without turning a small positive probability into 0%."""
+        if 0 < value < 0.01:
+            return "<1%"
+        return f"{value:.0%}"
+
+    tail_probability = 1 - alpha
+    loss_display = probability_text(loss)
+    tail_display = probability_text(tail_probability)
 
     cards = st.columns(4)
-    cards[0].metric("Expected value", money(expected), help="Your amount plus the expected return of your final portfolio over the horizon.")
-    cards[1].metric("Bad case", money(bad), help=f"Value at Risk: {chance}, you end with less than this.")
-    cards[2].metric("Average of the bad cases", money(bad_average), help="Expected Shortfall: what you would have on average when the bad case happens.")
-    cards[3].metric("Probability of a loss", f"{loss:.0%}", help=f"Probability of ending below {money(AMOUNT)}.")
+    cards[0].metric(
+        "Expected value", money(expected),
+        help="The model's central estimate for the value after the selected horizon.",
+    )
+    cards[0].markdown(f"<div class='risk-card-caption'>Expected value after {years_text(horizon)}.</div>", unsafe_allow_html=True)
+    cards[1].metric(
+        "Adverse outcome (VaR)", money(bad),
+        help=f"At {chance} confidence, the final value is estimated to be at or below this amount in {tail_display} of outcomes.",
+    )
+    cards[1].markdown(f"<div class='risk-card-caption'>{tail_display} probability of ending at or below this value.</div>", unsafe_allow_html=True)
+    cards[2].metric(
+        "Average of worst outcomes (ES)", money(bad_average),
+        help=f"Expected Shortfall: the average final value in the worst {tail_display} of outcomes.",
+    )
+    cards[2].markdown(f"<div class='risk-card-caption'>Average final value in the worst {tail_display} of outcomes.</div>", unsafe_allow_html=True)
+    cards[3].metric(
+        "Estimated probability of loss", loss_display,
+        help=f"Conditional model estimate of ending below the initial investment: {loss_display}, assuming normally distributed returns.",
+    )
+    cards[3].markdown(f"<div class='risk-card-caption'>Estimated chance of ending below {money(AMOUNT)}.</div>", unsafe_allow_html=True)
 
     # the range of outcomes, year by year: the same normal law as the VaR, with mean mu t and volatility sigma sqrt(t)
     t = np.linspace(0, horizon, 121)
@@ -155,29 +212,39 @@ if analysis_tab == "Risk analysis":
     high = AMOUNT * (1 + mu_p * t + z * sigma_p * np.sqrt(t))
     hover = "%{y:,.0f} " + currency + "<extra></extra>"
     fig = go.Figure()
-    fig.add_trace(go.Scatter(x=t, y=high, mode="lines", line=dict(color=ui.ADDED, width=1), name=f"Good case ({chance})", hovertemplate=hover))
+    fig.add_trace(go.Scatter(x=t, y=high, mode="lines", line=dict(color=ui.ADDED, width=1), name=f"Favourable outcome ({tail_display})", hovertemplate=hover))
     fig.add_trace(go.Scatter(x=t, y=low, mode="lines", line=dict(color=ui.NEGATIVE, width=1), fill="tonexty",
-                             fillcolor=f"rgba({ui.ACCENT_RGB}, 0.18)", name=f"Bad case ({chance})", hovertemplate=hover))
-    fig.add_trace(go.Scatter(x=t, y=median, mode="lines", line=dict(color=ui.ACCENT, width=3), name="Expected", hovertemplate=hover))
+                             fillcolor=f"rgba({ui.ACCENT_RGB}, 0.18)", name=f"Adverse outcome ({tail_display})", hovertemplate=hover))
+    fig.add_trace(go.Scatter(x=t, y=median, mode="lines", line=dict(color=ui.ACCENT, width=3), name="Expected value", hovertemplate=hover))
     fig.add_hline(y=AMOUNT, line=dict(color=ui.MUTED, dash="dot"), annotation_text=f"Invested: {money(AMOUNT)}", annotation_position="bottom right")
     fig.update_layout(hovermode="x unified")
     fig.update_xaxes(title="Years", showgrid=False, fixedrange=True)
     fig.update_yaxes(tickformat=",.0f", fixedrange=True)
-    ui.plotly_layout(fig, height=340, y_title=f"Value ({currency})")
-    st.plotly_chart(fig, width="stretch", config=ui.PLOTLY_CONFIG, alt="Range of values of the investment over the horizon")
+    ui.plotly_layout(fig, height=245, y_title=f"Value ({currency})")
 
-    st.markdown("**The longer you stay invested, the less likely a loss.**")
     losses = [risk.loss_probability(mu_p, sigma_p, years) for years in HORIZONS]
+    loss_labels = [probability_text(value) for value in losses]
     fig_loss = go.Figure(go.Bar(
         x=[years_text(years) for years in HORIZONS], y=losses,
         marker_color=[ui.ACCENT if years == horizon else ui.KEPT for years in HORIZONS],
-        text=[f"{value:.0%}" for value in losses], textposition="outside",
-        hovertemplate="%{x}: %{y:.0%}<extra></extra>",
+        text=loss_labels, textposition="outside", customdata=loss_labels,
+        hovertemplate="%{x}: %{customdata}<extra></extra>",
     ))
-    fig_loss.update_yaxes(tickformat=".0%", range=[0, max(losses) * 1.25], showgrid=False, fixedrange=True)
+    fig_loss.update_yaxes(tickformat=".0%", range=[0, max(max(losses) * 1.25, 0.01)], showgrid=False, fixedrange=True)
     fig_loss.update_xaxes(fixedrange=True)
-    ui.plotly_layout(fig_loss, height=240, y_title="Probability of a loss")
-    st.plotly_chart(fig_loss, width="stretch", config=ui.PLOTLY_CONFIG, alt="Probability of a loss for each horizon")
+    ui.plotly_layout(fig_loss, height=245, y_title="Probability of a loss")
+
+    chart_left, chart_right = st.columns(2)
+    with chart_left:
+        st.markdown("<div class='risk-chart-title'>Potential investment outcomes</div>", unsafe_allow_html=True)
+        st.plotly_chart(fig, width="stretch", config=ui.PLOTLY_CONFIG, alt="Range of values of the investment over the horizon")
+    with chart_right:
+        st.markdown(
+            "<div class='risk-chart-title'>Estimated probability of loss by horizon "
+            "<span title='These are conditional estimates based on the model assumptions.'>ⓘ</span></div>",
+            unsafe_allow_html=True,
+        )
+        st.plotly_chart(fig_loss, width="stretch", config=ui.PLOTLY_CONFIG, alt="Probability of a loss for each horizon")
 
     with st.expander("Model details"):
         st.markdown(
@@ -193,7 +260,7 @@ if analysis_tab == "Risk analysis":
         tail = x_values[x_values <= threshold]
         fig_risk = go.Figure()
         fig_risk.add_trace(go.Scatter(x=tail, y=norm.pdf(tail, mu_horizon, sigma_horizon), mode="lines", fill="tozeroy",
-                                      line=dict(color=ui.NEGATIVE, width=1), fillcolor="rgba(240, 143, 166, 0.28)", name="Bad cases", hoverinfo="skip"))
+                                      line=dict(color=ui.NEGATIVE, width=1), fillcolor="rgba(240, 143, 166, 0.28)", name=f"Adverse outcomes ({tail_display})", hoverinfo="skip"))
         fig_risk.add_trace(go.Scatter(x=x_values, y=norm.pdf(x_values, mu_horizon, sigma_horizon), mode="lines",
                                       line=dict(color=ui.ACCENT, width=2), name="Normal distribution", hoverinfo="skip"))
         fig_risk.add_vline(x=threshold, line=dict(color=ui.NEGATIVE, dash="dash"), annotation_text=f"VaR: {threshold:.1%}", annotation_position="top left")
@@ -203,47 +270,104 @@ if analysis_tab == "Risk analysis":
         st.plotly_chart(fig_risk, width="stretch", config=ui.PLOTLY_CONFIG, alt="Normal distribution of the return with the VaR")
 
 elif analysis_tab == "Diversification":
-    st.subheader("See how diversification works.")
     held = weights[weights > 1e-10]                                       # the lines actually held (no excluded or empty line)
     held_covariance = portfolio_saa["S_held"].loc[held.index, held.index]
     diversification_ratio = risk.diversification_ratio(held, held_covariance)
     concentration_index = risk.concentration_index(risk.risk_contributions(held, held_covariance))
     weighted_individual_volatility = float(held @ np.sqrt(np.diag(held_covariance)))
     portfolio_volatility = risk.portfolio_vol(held, held_covariance)
-    takeaway(
-        f"If all your markets moved together, your portfolio would have a volatility of "
-        f"{weighted_individual_volatility:.1%}. Because they do not, it is <b>{portfolio_volatility:.1%}</b>: "
-        f"diversification removes <b>{1 - portfolio_volatility / weighted_individual_volatility:.0%}</b> of the risk. "
-        f"On {money(AMOUNT)}, a typical yearly swing is {money(AMOUNT * portfolio_volatility)} "
-        f"instead of {money(AMOUNT * weighted_individual_volatility)}."
+
+    st.markdown(
+        f"""
+        <style>
+        .diversification-heading {{ margin: -0.25rem 0 0.3rem; }}
+        .diversification-heading h2 {{ margin: 0 0 0.1rem; font-size: 1.45rem; line-height: 1.15; }}
+        .diversification-heading p {{ color: {ui.MUTED}; margin: 0; line-height: 1.45; }}
+        .diversification-grid {{ display: grid; grid-template-columns: 1.22fr 1fr; gap: 1rem; align-items: stretch; margin-top: 0.55rem; }}
+        .diversification-card {{ background: {ui.PANEL}; border: 1px solid {ui.LINE}; border-radius: 14px; padding: 1rem 1.15rem; box-sizing: border-box; }}
+        .diversification-benefit-card {{ min-height: 284px; }}
+        .diversification-side {{ display: grid; grid-template-rows: 1fr 1fr; gap: 1rem; min-height: 284px; }}
+        .diversification-card-title {{ color: {ui.TEXT}; font-size: 1.16rem; font-weight: 650; margin-bottom: 0.9rem; }}
+        .diversification-stat-label {{ color: {ui.MUTED}; font-size: 0.85rem; margin-top: 0.35rem; }}
+        .diversification-stat-value {{ color: {ui.TEXT}; font-size: 2.15rem; font-weight: 700; line-height: 1.05; margin: 0.18rem 0 0.55rem; }}
+        .diversification-stat-value.accent {{ color: {ui.ACCENT}; }}
+        .diversification-bar-track {{ height: 9px; background: {ui.LINE}; border-radius: 99px; overflow: hidden; }}
+        .diversification-bar-fill {{ height: 100%; border-radius: 99px; }}
+        .diversification-card-note {{ color: {ui.MUTED}; font-size: 0.78rem; margin-top: 1.05rem; }}
+        .diversification-side .diversification-card {{ min-height: 0; display: flex; flex-direction: column; justify-content: center; }}
+        .diversification-side .diversification-card-title {{ text-transform: uppercase; letter-spacing: 0.03em; font-size: 0.82rem; color: {ui.MUTED}; margin-bottom: 0.35rem; }}
+        .diversification-side .diversification-stat-value {{ font-size: 2.1rem; margin: 0.1rem 0 0.45rem; }}
+        .diversification-card-explanation {{ color: {ui.MUTED}; font-size: 0.84rem; line-height: 1.35; }}
+        .concentration-scale {{ margin-top: 0.28rem; }}
+        .concentration-track {{ position: relative; height: 8px; background: linear-gradient(90deg, {ui.ACCENT}, {ui.NEGATIVE}); border-radius: 99px; }}
+        .concentration-marker {{ position: absolute; top: 50%; width: 14px; height: 14px; transform: translate(-50%, -50%); border-radius: 50%; background: {ui.TEXT}; border: 3px solid {ui.ACCENT}; box-shadow: 0 0 0 2px {ui.PANEL}; }}
+        .concentration-labels {{ display: flex; justify-content: space-between; color: {ui.MUTED}; font-size: 0.68rem; margin-top: 0.35rem; }}
+        @media (max-width: 800px) {{ .diversification-grid {{ grid-template-columns: 1fr; }} .diversification-side {{ min-height: 0; }} }}
+        </style>
+        <div class="diversification-heading">
+          <h2>The power of diversification.</h2>
+          <p>If all your investments moved perfectly together, your portfolio would have a volatility of
+          <b>{weighted_individual_volatility:.1%}</b>. Thanks to diversification, it is
+          <b>{portfolio_volatility:.1%}</b>, a reduction of <b>{1 - portfolio_volatility / weighted_individual_volatility:.0%}</b>.
+          On {money(AMOUNT)} invested, this corresponds to an annual standard deviation of
+          <b>{money(AMOUNT * portfolio_volatility)}</b> instead of <b>{money(AMOUNT * weighted_individual_volatility)}</b>.</p>
+        </div>
+        """,
+        unsafe_allow_html=True,
     )
-    cards = st.columns(2)
-    cards[0].metric("Diversification ratio", f"{diversification_ratio:.2f}", help="A value above 1 means diversification lowers portfolio volatility relative to weighted individual volatilities.")
+
+    scale_max = max(weighted_individual_volatility, portfolio_volatility, 1e-12)
+    bar_rows = []
+    for label, value, color, accent in [
+        ("Without diversification", weighted_individual_volatility, ui.MUTED, ""),
+        ("Your portfolio", portfolio_volatility, ui.ACCENT, "accent"),
+    ]:
+        bar_rows.append(
+            f"<div class='diversification-stat-label'>{label}</div>"
+            f"<div class='diversification-stat-value {accent}'>{value:.1%}</div>"
+            f"<div class='diversification-bar-track'><div class='diversification-bar-fill' style='width:{100 * value / scale_max:.1f}%;background:{color};'></div></div>"
+        )
+    left_card = (
+        "<div class='diversification-card diversification-benefit-card'>"
+        "<div class='diversification-card-title'>Diversification benefit</div>"
+        + "".join(bar_rows)
+        + "<div class='diversification-card-note'>Annualised portfolio volatility</div></div>"
+    )
     if pd.isna(concentration_index):
         concentration_display = "N/A"
         concentration_help = "Not shown: one line lowers the risk of the portfolio (negative risk contribution)."
+        concentration_content = (
+            f"<div class='diversification-stat-value'>{concentration_display}</div>"
+            "<div class='diversification-card-explanation'>N/A when relative risk contributions are not a valid probability distribution.</div>"
+        )
     else:
         concentration_display = f"{concentration_index:.2f}"
         concentration_help = "0 means equal risk contributions; 1 means risk is fully concentrated in one asset."
-    cards[1].metric("Risk concentration index H*", concentration_display, help=concentration_help)
-
-    scale_max = max(weighted_individual_volatility, portfolio_volatility, 1e-12)
-    for label, value, color in [
-        ("If everything moved together", weighted_individual_volatility, ui.MUTED),
-        ("Your portfolio", portfolio_volatility, ui.ACCENT),
-    ]:
-        st.markdown(
-            f"<div style='display:flex;align-items:center;gap:.7rem;margin:.55rem 0;'>"
-            f"<span style='width:190px;font-size:.82rem;color:#AAA0BD'>{label}</span>"
-            f"<span style='flex:1;height:10px;background:#302440;border-radius:99px;overflow:hidden;'>"
-            f"<span style='display:block;width:{100 * value / scale_max:.1f}%;height:100%;background:{color};border-radius:99px;'></span></span>"
-            f"<strong style='width:58px;text-align:right'>{value:.2%}</strong></div>",
-            unsafe_allow_html=True,
+        marker_position = 100 * max(0.0, min(1.0, float(concentration_index)))
+        concentration_content = (
+            f"<div class='diversification-stat-value'>{concentration_display}</div>"
+            f"<div class='concentration-scale'><div class='concentration-track'>"
+            f"<span class='concentration-marker' style='left:{marker_position:.2f}%;'></span></div>"
+            "<div class='concentration-labels'><span>Equal risk contributions</span><span>Full risk concentration</span></div></div>"
         )
+    right_cards = (
+        "<div class='diversification-side'>"
+        f"<div class='diversification-card' title='A ratio above 1 indicates a diversification benefit.'>"
+        "<div class='diversification-card-title'>Diversification Ratio</div>"
+        f"<div class='diversification-stat-value'>{diversification_ratio:.2f}</div>"
+        "<div class='diversification-card-explanation'>A ratio above 1 indicates a diversification benefit.</div></div>"
+        f"<div class='diversification-card' title='{concentration_help}'>"
+        "<div class='diversification-card-title'>Risk Concentration Index (H*)</div>"
+        f"{concentration_content}</div></div>"
+    )
+    benefit_col, indicators_col = st.columns([1.22, 1])
+    with benefit_col:
+        st.markdown(left_card, unsafe_allow_html=True)
+    with indicators_col:
+        st.markdown(right_cards, unsafe_allow_html=True)
     st.caption(f"Measured on the {len(held)} lines actually held, with the 11 US sectors kept separate. Annualised volatilities.")
 
 elif analysis_tab == "Stress tests":
-    st.subheader("When markets turn against you.")
     raw_data = saa.load_returns()
     stress_returns = saa.client_returns(raw_data, currency)[0]
     stress_results = risk.stress_test(weights, stress_returns, STRESS_EPISODES)
@@ -253,15 +377,34 @@ elif analysis_tab == "Stress tests":
     benchmark_results = risk.stress_test(benchmark_weights, benchmark_returns, STRESS_EPISODES)
 
     worst = stress_results.idxmin()
-    takeaway(
-        f"Your worst episode: {worst} ({STRESS_DESCRIPTIONS[worst]}). {money(AMOUNT)} would have fallen to "
-        f"<b>{money(AMOUNT * (1 + stress_results[worst]))}</b> ({stress_results[worst]:.0%}), against "
-        f"{money(AMOUNT * (1 + benchmark_results[worst]))} for the {BENCHMARK} of your profile, and {months_text(recovery[worst])}."
+    worst_recovery = "not recovered yet" if recovery[worst] is None else (
+        "no decline" if recovery[worst] == 0 else f"a recovery period of {recovery[worst]} months"
     )
-    indicators = st.columns(3)
-    for column, label in zip(indicators, STRESS_EPISODES):
-        column.metric(label, money(AMOUNT * (1 + stress_results[label])), delta=f"{stress_results[label]:.1%}")
-        column.caption(f"{STRESS_DESCRIPTIONS[label]}. {months_text(recovery[label])[0].upper() + months_text(recovery[label])[1:]}. {BENCHMARK}: {benchmark_results[label]:.1%}.")
+    st.markdown(
+        f"<div class='section-heading'><h2>When markets turn against you.</h2>"
+        f"<p>Your worst historical episode was the {worst.lower()}, with a loss of {abs(stress_results[worst]):.0%} "
+        f"and {worst_recovery}.</p></div>",
+        unsafe_allow_html=True,
+    )
+    stress_cards = []
+    for label in STRESS_EPISODES:
+        portfolio_return = stress_results[label]
+        portfolio_color = ui.NEGATIVE if portfolio_return < 0 else ui.TEXT
+        recovery_display = "Not recovered yet" if recovery[label] is None else (
+            "No decline" if recovery[label] == 0 else f"{recovery[label]} months"
+        )
+        stress_cards.append(
+            "<div class='analysis-card stress-card'>"
+            f"<div class='stress-card-title'>{label}</div>"
+            f"<div class='stress-card-dates'>{STRESS_DESCRIPTIONS[label]}</div>"
+            f"<div class='stress-value'>{money(AMOUNT * (1 + portfolio_return))}</div>"
+            f"<div class='stress-return' style='color:{portfolio_color};'>{portfolio_return:+.1%}</div>"
+            "<div class='stress-divider'></div>"
+            f"<div class='stress-label'>Recovery period</div><div class='stress-detail'>{recovery_display}</div>"
+            f"<div class='stress-label'>Benchmark</div><div class='stress-detail'>{benchmark_results[label]:+.1%}</div>"
+            "</div>"
+        )
+    st.markdown("<div class='stress-card-grid'>" + "".join(stress_cards) + "</div>", unsafe_allow_html=True)
 
     fig_stress = go.Figure()
     for name, results, color in [("Your portfolio", stress_results, ui.ACCENT), (BENCHMARK, benchmark_results, "#38BDF8")]:
@@ -282,7 +425,6 @@ elif analysis_tab == "Stress tests":
     )
 
 elif analysis_tab == "Backtest":
-    st.subheader("Put your strategy to the test.")
     saa_result, benchmark_result, cash_returns, benchmark_cash_returns, parameters = get_backtest_results(currency, profile, ui.exclusions())
     strategies = {"Your SAA": saa_result, BENCHMARK: benchmark_result}
     wealth = pd.DataFrame({name: AMOUNT * (1 + result["net_return"]).cumprod() for name, result in strategies.items()})
@@ -292,24 +434,35 @@ elif analysis_tab == "Backtest":
     final = wealth.iloc[-1]
     start = saa_result.index[0].strftime("%B %Y")
 
-    takeaway(
-        f"{money(AMOUNT)} invested in {start} with the method of your profile would be worth <b>{money(final['Your SAA'])}</b> "
-        f"today, against {money(final[BENCHMARK])} with the {BENCHMARK}, a benchmark with about the same risk. "
-        f"Worst fall on the way: <b>{drawdowns['Your SAA']:.0%}</b> against {drawdowns[BENCHMARK]:.0%}."
+    st.markdown(
+        f"<div class='section-heading'><h2>Put your strategy to the test.</h2>"
+        f"<p>{money(AMOUNT)} invested in {start} with the method of your profile would be worth "
+        f"<b>{money(final['Your SAA'])}</b> today, compared with <b>{money(final[BENCHMARK])}</b> for the {BENCHMARK}.</p></div>",
+        unsafe_allow_html=True,
     )
-    cards = st.columns(2)
-    for column, name in zip(cards, strategies):
-        column.metric(name, money(final[name]), delta=f"{final[name] / AMOUNT - 1:.0%} in total")
-        column.caption(f"Worst fall: {drawdowns[name]:.0%}")
+    backtest_cards = []
+    for name in strategies:
+        color = ui.ACCENT if name == "Your SAA" else "#38BDF8"
+        backtest_cards.append(
+            "<div class='analysis-card backtest-card'>"
+            f"<div class='backtest-card-title' style='color:{color};'>{name.upper()}</div>"
+            f"<div class='backtest-final-value'>{money(final[name])}</div>"
+            f"<div class='backtest-card-row'><span>Total return</span><strong>{final[name] / AMOUNT - 1:+.0%}</strong></div>"
+            f"<div class='backtest-card-row'><span>Maximum drawdown</span><strong style='color:{ui.NEGATIVE};'>{drawdowns[name]:.0%}</strong></div>"
+            "</div>"
+        )
+    st.markdown("<div class='backtest-card-grid'>" + "".join(backtest_cards) + "</div>", unsafe_allow_html=True)
 
     fig = go.Figure()
     for name, color in zip(strategies, [ui.ACCENT, "#38BDF8"]):
         fig.add_trace(go.Scatter(x=wealth.index, y=wealth[name], mode="lines", name=name, line=dict(color=color, width=2),
-                                 hovertemplate="%{y:,.0f} " + currency))
+                                 text=[None] * (len(wealth) - 1) + [f"{wealth[name].iloc[-1]:,.0f} {currency}"],
+                                 textposition="middle right", cliponaxis=False,
+                                 hovertemplate="%{y:,.0f} " + currency + "<extra></extra>"))
     fig.update_layout(hovermode="x unified", showlegend=True)
     fig.update_xaxes(showgrid=False, fixedrange=True)
     fig.update_yaxes(tickformat=",.0f", fixedrange=True)
-    ui.plotly_layout(fig, height=330, y_title=f"Value of {money(AMOUNT)}")
+    ui.plotly_layout(fig, height=285, y_title=f"Value of {money(AMOUNT)}")
     st.plotly_chart(fig, width="stretch", config=ui.PLOTLY_CONFIG, alt="Value of the investment in the backtest")
 
     def metrics(result, cash_series):
@@ -327,7 +480,7 @@ elif analysis_tab == "Backtest":
     comparison_display = comparison.copy().astype(object)
     comparison_display.loc[percentage_rows] = comparison.loc[percentage_rows].map(lambda value: f"{value:.2%}")
     comparison_display.loc["Sharpe ratio"] = comparison.loc["Sharpe ratio"].map(lambda value: f"{value:.2f}")
-    with st.expander("All the figures"):
+    with st.expander("Detailed performance metrics"):
         st.dataframe(comparison_display, width="stretch")
     st.caption(
         f"Rolling backtest from {saa_result.index[0]} to {saa_result.index[-1]}: on each date the SAA is rebuilt from the "
@@ -339,10 +492,48 @@ elif analysis_tab == "Backtest":
     )
 
 else:
-    st.subheader("What the currency changes.")
+    st.markdown(
+        f"""
+        <style>
+        .currency-heading {{ margin: -0.25rem 0 0.3rem; }}
+        .currency-heading h2 {{ margin: 0 0 0.1rem; font-size: 1.45rem; line-height: 1.15; }}
+        .currency-heading p {{ color: {ui.MUTED}; margin: 0; line-height: 1.4; }}
+        .currency-grid {{ display: grid; grid-template-columns: 0.43fr 1fr; gap: 1rem; align-items: stretch; margin-top: 0.55rem; }}
+        .currency-card {{ background: {ui.PANEL}; border: 1px solid {ui.LINE}; border-radius: 14px; padding: 1rem 1.15rem; box-sizing: border-box; }}
+        .currency-card-title {{ color: {ui.TEXT}; font-size: 1.12rem; font-weight: 650; margin-bottom: 0.65rem; }}
+        .currency-card-label {{ color: {ui.MUTED}; font-size: 0.82rem; text-transform: uppercase; letter-spacing: 0.03em; }}
+        .currency-exposure-value {{ color: {ui.ACCENT}; font-size: 2.45rem; font-weight: 700; line-height: 1.05; margin: 0.3rem 0 0.7rem; }}
+        .currency-exposure-track {{ height: 9px; background: {ui.LINE}; border-radius: 99px; overflow: hidden; margin-bottom: 0.65rem; }}
+        .currency-exposure-fill {{ height: 100%; background: {ui.ACCENT}; border-radius: 99px; }}
+        .currency-card-note {{ color: {ui.MUTED}; font-size: 0.8rem; line-height: 1.35; }}
+        .currency-comparison {{ display: grid; grid-template-columns: 1fr 1fr; gap: 1.2rem; }}
+        .currency-comparison-column {{ min-width: 0; }}
+        .currency-comparison-column.current {{ border-left: 3px solid {ui.ACCENT}; padding-left: 0.75rem; }}
+        .currency-comparison-column.hedged {{ border-left: 3px solid #38BDF8; padding-left: 0.75rem; }}
+        .currency-comparison-title {{ font-size: 0.95rem; font-weight: 650; margin-bottom: 0.7rem; }}
+        .currency-comparison-title.current {{ color: {ui.ACCENT}; }}
+        .currency-comparison-title.hedged {{ color: #38BDF8; }}
+        .currency-metric-label {{ color: {ui.MUTED}; font-size: 0.79rem; margin-top: 0.35rem; }}
+        .currency-metric-value {{ color: {ui.TEXT}; font-size: 1.72rem; font-weight: 700; line-height: 1.05; margin: 0.12rem 0 0.52rem; }}
+        .currency-chart-title {{ color: {ui.TEXT}; font-size: 1.12rem; font-weight: 650; margin: 0.85rem 0 -0.2rem; }}
+        .currency-conclusion {{ color: {ui.MUTED}; border-left: 3px solid {ui.ACCENT}; padding-left: 0.75rem; margin-top: 0.45rem; font-size: 0.86rem; }}
+        .currency-methodology {{ color: {ui.MUTED}; font-size: 0.76rem; line-height: 1.35; margin-top: 0.35rem; }}
+        @media (max-width: 800px) {{ .currency-grid {{ grid-template-columns: 1fr; }} .currency-comparison {{ gap: 0.75rem; }} }}
+        </style>
+        <div class="currency-heading">
+          <h2>How currency affects your portfolio.</h2>
+          <p>Understand how exchange rate movements have affected your portfolio's historical performance in {currency}.</p>
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
     if currency == "USD":
-        takeaway("Your reference currency is the dollar, and every line of the portfolio is in dollars: there is no "
-                 "currency effect to show.")
+        st.markdown(
+            "<div class='currency-card' style='margin-top:.55rem;'>"
+            "<div class='currency-card-title'>USD reference currency</div>"
+            "<div class='currency-card-note'>Your reference currency is the dollar and every portfolio line is already measured in dollars. There is no separate currency effect to show.</div></div>",
+            unsafe_allow_html=True,
+        )
         st.stop()
     raw_data = saa.load_returns()
     as_built = saa.client_returns(raw_data, currency)[0][weights.index] @ weights
@@ -352,30 +543,66 @@ else:
     vol = {"As built": as_built.std() * np.sqrt(12), "Fully hedged": hedged.std() * np.sqrt(12)}
     ret = {"As built": 12 * as_built.mean(), "Fully hedged": 12 * hedged.mean()}
 
-    takeaway(
-        f"<b>{exposed:.0%}</b> of your portfolio is exposed to the dollar: everything except your {saa.LOCAL_BONDS[currency]} "
-        f"and the hedged US Treasuries. Since 2001 the dollar changed the volatility of your portfolio from "
-        f"{vol['Fully hedged']:.1%} (fully hedged) to <b>{vol['As built']:.1%}</b> (as built), and its return from "
-        f"{ret['Fully hedged']:.1%} to <b>{ret['As built']:.1%}</b> a year."
+    exposure_card = (
+        "<div class='currency-card'>"
+        "<div class='currency-card-label'>USD exposure</div>"
+        f"<div class='currency-exposure-value'>{exposed:.0%}</div>"
+        f"<div class='currency-exposure-track'><div class='currency-exposure-fill' style='width:{100 * exposed:.1f}%;'></div></div>"
+        f"<div class='currency-card-note' title='Everything except your {saa.LOCAL_BONDS[currency]} and the hedged US Treasuries is exposed to USD exchange rate movements.'>Of your portfolio is exposed to USD exchange rate movements.</div>"
+        "</div>"
     )
-    cards = st.columns(3)
-    cards[0].metric("Exposed to the dollar", f"{exposed:.0%}", help=f"Share of the portfolio whose value in {currency} moves with the dollar.")
-    cards[1].metric("Volatility, as built", f"{vol['As built']:.1%}", f"{100 * (vol['As built'] - vol['Fully hedged']):+.1f} pts vs fully hedged",
-                    delta_color="off", delta_arrow="off")
-    cards[2].metric("Return per year, as built", f"{ret['As built']:.1%}", f"{100 * (ret['As built'] - ret['Fully hedged']):+.1f} pts vs fully hedged",
-                    delta_color="off", delta_arrow="off")
 
-    wealth = pd.DataFrame({"As built": AMOUNT * (1 + as_built).cumprod(), "Fully hedged": AMOUNT * (1 + hedged).cumprod()})
+    comparison_card = (
+        "<div class='currency-card'>"
+        "<div class='currency-card-title'>Impact of currency hedging</div>"
+        "<div class='currency-comparison'>"
+        "<div class='currency-comparison-column current'><div class='currency-comparison-title current'>Current portfolio</div>"
+        f"<div class='currency-metric-label'>Annualised return</div><div class='currency-metric-value'>{ret['As built']:.1%}</div>"
+        f"<div class='currency-metric-label'>Annualised volatility</div><div class='currency-metric-value'>{vol['As built']:.1%}</div></div>"
+        "<div class='currency-comparison-column hedged'><div class='currency-comparison-title hedged'>Fully hedged</div>"
+        f"<div class='currency-metric-label'>Annualised return</div><div class='currency-metric-value'>{ret['Fully hedged']:.1%}</div>"
+        f"<div class='currency-metric-label'>Annualised volatility</div><div class='currency-metric-value'>{vol['Fully hedged']:.1%}</div></div>"
+        "</div></div>"
+    )
+    cards_left, cards_right = st.columns([0.43, 1])
+    with cards_left:
+        st.markdown(exposure_card, unsafe_allow_html=True)
+    with cards_right:
+        st.markdown(comparison_card, unsafe_allow_html=True)
+
+    wealth = pd.DataFrame({"Current portfolio": AMOUNT * (1 + as_built).cumprod(), "Fully hedged": AMOUNT * (1 + hedged).cumprod()})
     wealth.index = wealth.index.to_timestamp(how="end").normalize()
     fig = go.Figure()
-    for name, color in [("As built", ui.ACCENT), ("Fully hedged", "#38BDF8")]:
+    for name, color in [("Current portfolio", ui.ACCENT), ("Fully hedged", "#38BDF8")]:
         fig.add_trace(go.Scatter(x=wealth.index, y=wealth[name], mode="lines", name=name, line=dict(color=color, width=2),
-                                 hovertemplate="%{y:,.0f} " + currency))
+                                 text=[None] * (len(wealth) - 1) + [f"≈{wealth[name].iloc[-1]:,.0f} {currency}"],
+                                 textposition="middle right", cliponaxis=False,
+                                 hovertemplate="%{y:,.0f} " + currency + "<extra></extra>"))
     fig.update_layout(hovermode="x unified", showlegend=True)
     fig.update_xaxes(showgrid=False, fixedrange=True)
     fig.update_yaxes(tickformat=",.0f", fixedrange=True)
-    ui.plotly_layout(fig, height=330, y_title=f"Value of {money(AMOUNT)}")
+    ui.plotly_layout(fig, height=275, y_title=f"Value of {money(AMOUNT)}")
+    st.markdown(f"<div class='currency-chart-title'>Historical growth of {money(AMOUNT)}</div>", unsafe_allow_html=True)
     st.plotly_chart(fig, width="stretch", config=ui.PLOTLY_CONFIG, alt="Value of the portfolio as built and fully hedged")
+
+    return_effect = ret["As built"] - ret["Fully hedged"]
+    volatility_effect = vol["As built"] - vol["Fully hedged"]
+    if abs(return_effect) < 1e-12:
+        return_phrase = "had little effect on your portfolio's return"
+    elif return_effect < 0:
+        return_phrase = "reduced your portfolio's return"
+    else:
+        return_phrase = "increased your portfolio's return"
+    if abs(volatility_effect) < 1e-12:
+        volatility_phrase = "had little effect on its volatility"
+    elif volatility_effect < 0:
+        volatility_phrase = "reduced its volatility"
+    else:
+        volatility_phrase = "increased its volatility"
+    st.markdown(
+        f"<div class='currency-conclusion'>Over the historical period, USD exposure {return_phrase} while {volatility_phrase}.</div>",
+        unsafe_allow_html=True,
+    )
     st.caption(
         f"Today's weights applied to the monthly returns since {as_built.index[0]} (not a backtest). Hedging a line in "
         f"dollars for one month earns the gap between the {currency} and the dollar short rates (covered interest parity). "

@@ -85,6 +85,9 @@ st.markdown(
     .view-value-label {{ color:{ui.MUTED}; font-size:.68rem; text-transform:uppercase; letter-spacing:.08em; }}
     .view-value {{ color:{ui.TEXT}; font-size:1.02rem; font-weight:600; }}
     [data-testid="stMetric"] {{ min-height:126px; }}
+    [class*="st-key-impact-"] {{ min-height:188px; }}
+    [class*="st-key-impact-"] [data-testid="stMetric"] {{ min-height:112px; }}
+    .impact-card .usage-label {{ color:{ui.MUTED}; font-size:.78rem; margin:.2rem 0 .35rem; }}
     </style>""",
     unsafe_allow_html=True,
 )
@@ -215,11 +218,53 @@ else:
     st.subheader("Portfolio impact")
     if not any(view.confidence > 0 for view in views):
         st.info("No view yet: your portfolio stays exactly your strategic allocation.")
-    else:
-        ui.views_effect(taa, profile)
-        usage = taa["te"] / te_max if te_max else 0.0
-        st.markdown(f"**Tracking-error limit** · {taa['te']:.2%} of {te_max:.0%}")
-        st.progress(min(max(usage, 0.0), 1.0))
+    expected = taa["expected_return"]
+    volatility = taa["vol"]
+    usage = taa["te"] / te_max if te_max else 0.0
+
+    first_left, first_right = st.columns(2, gap="medium")
+    with first_left:
+        with st.container(border=True, key="impact-expected-return"):
+            st.metric(
+                "Expected return",
+                f"{expected['With views']:.2%}",
+                f"{100 * (expected['With views'] - expected['SAA']):+.2f} pts",
+                help=f"Expected return per year. SAA before views: {expected['SAA']:.2%}. The difference is what your views add if they come true.",
+            )
+            st.caption(f"Before views: {expected['SAA']:.2%}")
+    with first_right:
+        with st.container(border=True, key="impact-expected-volatility"):
+            st.metric(
+                "Expected volatility",
+                f"{volatility['With views']:.2%}",
+                f"{100 * (volatility['With views'] - volatility['SAA']):+.2f} pts",
+                delta_color="off",
+                delta_arrow="off",
+                help=f"How much the portfolio itself moves per year. SAA before views: {volatility['SAA']:.2%}.",
+            )
+            st.caption(f"Before views: {volatility['SAA']:.2%}")
+
+    second_left, second_right = st.columns(2, gap="medium")
+    with second_left:
+        with st.container(border=True, key="impact-tracking-error"):
+            st.metric(
+                "Tracking error",
+                f"{taa['te']:.2%}",
+                help="How far your portfolio is from your SAA: the volatility of the gap between their returns. It is not the change of volatility.",
+            )
+            st.markdown(
+                f"<div class='usage-label'>Limit {te_max:.2%} · {min(max(usage, 0.0), 1.0):.0%} used</div>",
+                unsafe_allow_html=True,
+            )
+            st.progress(min(max(usage, 0.0), 1.0))
+    with second_right:
+        with st.container(border=True, key="impact-information-ratio"):
+            st.metric(
+                "Information ratio",
+                f"{taa['metrics']['information ratio']:.2f}",
+                help="Extra return expected from your views per point of tracking error. Higher means your views are used more efficiently, according to you.",
+            )
+            st.caption("Expected return added divided by tracking error.")
     back, forward = st.columns([1, 1])
     with back:
         st.button("← Edit my views", key="edit_views", on_click=_set_screen, args=(0,))

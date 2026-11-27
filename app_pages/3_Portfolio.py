@@ -21,7 +21,7 @@ def _progress(step):
         for label, colour in zip(labels, colours)
     )
     st.markdown(
-        f"<div style='display:flex;align-items:center;gap:8px;margin:0 0 24px;'>"
+        f"<div style='display:flex;align-items:center;gap:8px;margin:0 0 12px;'>"
         f"{segments}<span style='color:{ui.MUTED};font-size:.78rem;margin-left:8px;'>"
         f"Step {step + 1} of 3</span></div>",
         unsafe_allow_html=True,
@@ -64,19 +64,29 @@ def _sector_name(name):
 
 st.markdown(
     f"""<style>
-    .portfolio-meta {{ color:{ui.MUTED}; font-size:.84rem; margin:4px 0 20px; }}
+    .portfolio-heading {{ display:flex; align-items:baseline; justify-content:space-between; gap:20px;
+                          margin:0 0 2px; }}
+    .portfolio-heading h1 {{ margin:0 !important; font-size:clamp(2rem, 3.2vw, 2.8rem) !important;
+                             line-height:1.05 !important; }}
+    .portfolio-meta {{ color:{ui.MUTED}; font-size:.82rem; white-space:nowrap; text-align:right; }}
+    .portfolio-subtitle {{ margin:2px 0 10px; color:{ui.MUTED}; }}
     [data-testid="stMetric"] {{ min-height:126px; }}
-    [data-testid="stMainBlockContainer"] {{ padding-top: clamp(4.75rem, 8vh, 6.25rem); }}
+    [data-testid="stMainBlockContainer"] {{ padding-top: clamp(3.5rem, 5vh, 4.5rem); }}
     .portfolio-card {{ background: rgba(24,17,37,.72); border: 1px solid {ui.LINE}; border-radius: 16px;
-                       padding: 14px 16px; margin-bottom: 10px; }}
-    .portfolio-card-title {{ display:flex; align-items:center; gap:8px; font-family:{ui.HEAD_FONT},sans-serif;
-                             font-weight:600; color:{ui.TEXT}; }}
-    .portfolio-card-weight {{ margin-left:auto; font-size:1.05rem; }}
-    .portfolio-row {{ display:grid; grid-template-columns:minmax(0,1fr) 70px 78px; gap:10px;
-                      align-items:center; padding:7px 0; border-bottom:1px solid {ui.LINE}; font-size:.82rem; }}
+                       padding: 12px 14px; margin-bottom: 8px; }}
+    .portfolio-card-title, .portfolio-card-summary, .portfolio-row {{
+        display:grid; grid-template-columns:minmax(0,1fr) 94px 112px; column-gap:18px;
+        align-items:center; }}
+    .portfolio-card-title {{ font-family:{ui.HEAD_FONT},sans-serif; font-weight:600; color:{ui.TEXT}; }}
+    .portfolio-card-name {{ min-width:0; display:flex; align-items:center; gap:8px; }}
+    .portfolio-card-heading {{ color:{ui.MUTED}; font-size:.64rem; letter-spacing:.05em; text-align:right;
+                               white-space:nowrap; }}
+    .portfolio-card-summary {{ margin-top:4px; font-size:1.05rem; }}
+    .portfolio-row {{ padding:6px 0; border-bottom:1px solid {ui.LINE}; font-size:.82rem; }}
     .portfolio-row:last-child {{ border-bottom:0; padding-bottom:0; }}
-    .portfolio-number {{ text-align:right; font-family:{ui.HEAD_FONT},sans-serif; color:{ui.TEXT}; }}
-    .portfolio-change {{ text-align:right; font-family:{ui.HEAD_FONT},sans-serif; }}
+    .portfolio-number, .portfolio-change {{ text-align:right; font-family:{ui.HEAD_FONT},sans-serif;
+                                            font-variant-numeric:tabular-nums; white-space:nowrap; }}
+    .portfolio-row > span:first-child {{ min-width:0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }}
     .sector-bar {{ height:4px; border-radius:99px; background:rgba(170,160,189,.16); overflow:hidden; margin-top:4px; }}
     .sector-bar-fill {{ height:100%; border-radius:99px; background:{ui.ACCENT}; }}
     </style>""",
@@ -115,12 +125,12 @@ subtitles = [
     "Explore the holdings behind your allocation, line by line.",
     "A historical illustration of how today’s strategic allocation behaved through past markets.",
 ]
-st.title(titles[screen])
-st.markdown(subtitles[screen])
 st.markdown(
+    f"<div class='portfolio-heading'><h1>{titles[screen]}</h1>"
     f"<div class='portfolio-meta'><b>{profile}</b> profile &nbsp;·&nbsp; {currency} reference currency"
     + (f" &nbsp;·&nbsp; {n_views} active view{'s' if n_views != 1 else ''}" if screen == 0 else "")
-    + "</div>",
+    + "</div></div>"
+    f"<div class='portfolio-subtitle'>{subtitles[screen]}</div>",
     unsafe_allow_html=True,
 )
 _progress(screen)
@@ -180,9 +190,11 @@ elif screen == 1:
             )
             st.markdown(
                 f"<div class='portfolio-card'><div class='portfolio-card-title'>"
-                f"<span style='width:10px;height:10px;border-radius:50%;background:{CLASS_PALETTE[asset_class]};'></span>"
-                f"<span>{asset_class}</span><span class='portfolio-card-weight'>{class_weight:.2f}% "
-                f"{_variation(class_change)}</span></div>{position_rows}</div>",
+                f"<span class='portfolio-card-name'><span style='width:10px;height:10px;flex:0 0 10px;border-radius:50%;background:{CLASS_PALETTE[asset_class]};'></span>"
+                f"<span>{asset_class}</span></span><span class='portfolio-card-heading'>WEIGHT</span>"
+                f"<span class='portfolio-card-heading'>CHANGE VS SAA</span></div>"
+                f"<div class='portfolio-card-summary'><span></span><span class='portfolio-number'>{class_weight:.2f}%</span>"
+                f"<span class='portfolio-change'>{_variation(class_change)}</span></div>{position_rows}</div>",
                 unsafe_allow_html=True,
             )
     with right:
@@ -191,9 +203,11 @@ elif screen == 1:
         us_saa = float(taa["weights"]["SAA"].get(saa.US_LINE, 0.0)) * 100
         st.markdown(
             f"<div class='portfolio-card'><div class='portfolio-card-title'>"
-            f"<span style='width:10px;height:10px;border-radius:50%;background:{CLASS_PALETTE['Equity']};'></span>"
-            f"<span>Inside US Large Cap</span><span class='portfolio-card-weight'>{us_current:.2f}% "
-            f"{_variation(us_current - us_saa)}</span></div>",
+            f"<span class='portfolio-card-name'><span style='width:10px;height:10px;flex:0 0 10px;border-radius:50%;background:{CLASS_PALETTE['Equity']};'></span>"
+            f"<span>Inside US Large Cap</span></span><span class='portfolio-card-heading'>WEIGHT</span>"
+            f"<span class='portfolio-card-heading'>CHANGE VS SAA</span></div>"
+            f"<div class='portfolio-card-summary'><span></span><span class='portfolio-number'>{us_current:.2f}%</span>"
+            f"<span class='portfolio-change'>{_variation(us_current - us_saa)}</span></div>",
             unsafe_allow_html=True,
         )
         sector_weights = (100 * taa["sectors"][["SAA", "With views"]]).sort_values("With views", ascending=False)
@@ -208,7 +222,7 @@ elif screen == 1:
                 f"<span style='display:block;float:left;height:100%;width:{100 * removed / max_sector:.2f}%;background:{ui.REMOVED};'></span></div>"
             )
             sector_rows.append(
-                f"<div class='portfolio-row' style='grid-template-columns:minmax(0,1fr) 60px 78px;'>"
+                f"<div class='portfolio-row'>"
                 f"<span>{_sector_name(name)}{bar}</span><span class='portfolio-number'>{new:.2f}%</span>"
                 f"<span class='portfolio-change'>{_variation(new - old)}</span></div>"
             )
@@ -243,18 +257,19 @@ elif screen == 1:
 
 else:
     st.caption("Today's strategic allocation applied to historical returns in your reference currency.")
-    c1, c2, c3, c4 = st.columns(4)
-    c1.metric("Expected volatility", f"{100 * taa['vol']['SAA']:.1f}%",
-              help=f"How much your strategic allocation moves per year, estimated on 2001-2026. It follows from the risk "
-                   f"budgets of your {profile} profile: the share of the risk taken by each asset class.")
-    c2.metric("Volatility since 2001", f"{100 * stats['realised vol']:.1f}%")
-    c3.metric("Annual return 2001-26", f"{100 * stats['annualised return']:.1f}%")
-    c4.metric("Max drawdown", f"{100 * stats['max drawdown']:.1f}%")
-
     wealth = 100 * (1 + res["history"][profile]).cumprod()
     wealth.index = wealth.index.to_timestamp(how="end").normalize()
     start = wealth.index[0] - pd.offsets.MonthEnd(1)
     wealth = pd.concat([pd.Series({start: 100.0}), wealth])
+    final = wealth.iloc[-1]
+
+    c1, c2, c3, c4 = st.columns(4)
+    c1.metric("Final portfolio value", f"{final:.0f} {currency}",
+              help=f"Value in {currency} of 100 invested in November 2001, using today's strategic allocation.")
+    c2.metric("Annualised return", f"{100 * stats['annualised return']:.1f}%")
+    c3.metric("Historical volatility", f"{100 * stats['realised vol']:.1f}%")
+    c4.metric("Max drawdown", f"{100 * stats['max drawdown']:.1f}%")
+
     fig = go.Figure(go.Scatter(
         x=wealth.index, y=wealth.values, mode="lines", line=dict(color=ui.ACCENT, width=2),
         fill="tozeroy", fillcolor=f"rgba({ui.ACCENT_RGB}, 0.10)",
@@ -266,12 +281,10 @@ else:
     fig.update_yaxes(range=[0.9 * wealth.min(), 1.05 * wealth.max()], fixedrange=True)
     st.plotly_chart(fig, width="stretch", config=ui.PLOTLY_CONFIG)
 
-    final = wealth.iloc[-1]
-    s1, s2, s3, s4 = st.columns(4)
-    s1.metric("100 invested in Nov 2001", f"{final:.0f} {currency}")
-    s2.metric("2008", f"{100 * stats['2008']:.1f}%")
-    s3.metric("March 2020", f"{100 * stats['March 2020']:.1f}%")
-    s4.metric("2022", f"{100 * stats['2022']:.1f}%")
+    s1, s2, s3 = st.columns(3)
+    s1.metric("2008", f"{100 * stats['2008']:.1f}%")
+    s2.metric("March 2020", f"{100 * stats['March 2020']:.1f}%")
+    s3.metric("2022", f"{100 * stats['2022']:.1f}%")
     hedging = "" if currency == "USD" else ", with the US Treasuries hedged and the other dollar lines not hedged"
     st.caption(f"Today's strategic weights applied to past returns (2001-11 → 2026-10), in your reference currency{hedging}. "
                "This is an illustration, not an out-of-sample backtest: these weights were not known at the time.")
