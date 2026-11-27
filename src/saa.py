@@ -43,7 +43,7 @@ BUDGETS = pd.DataFrame([[0.45, 0.20, 0.25, 0.10],
                         [0.70, 0.05, 0.15, 0.10],
                         [0.90, np.nan, 0.04, 0.06]], index=PROFILES, columns=CLASSES)
 FIXED = {"Conservative": {}, "Balanced": {}, "Dynamic": {"Gov. Bonds": 0.05}}
-TARGET_VOL = pd.Series([0.05, 0.08, 0.11], index=PROFILES)
+TARGET_VOL = pd.Series([0.05, 0.08, 0.12], index=PROFILES)
 
 
 def load_returns(path=DATA_FILE):

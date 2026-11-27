@@ -21,12 +21,24 @@ def test_weights_sum_to_one(results, cur):
 
 @pytest.mark.parametrize("cur", saa.CURRENCIES)
 def test_volatility_reaches_the_target(results, cur):
-    """Cash is added until the volatility equals the target of the profile (reachable in the three currencies)."""
+    """Cash is added until the volatility equals the target of the profile. Without leverage: if the target is out of
+    reach (Dynamic EUR, 11.8% fully invested), the cash is 0 and the volatility stays below the target."""
     res = results[cur]
     x = res["line_weights"].drop(columns="Cash")
-    vol = [np.sqrt(x.loc[p] @ res["S_lines"] @ x.loc[p]) for p in saa.PROFILES]
-    assert np.allclose(vol, saa.TARGET_VOL.values)
+    for p in saa.PROFILES:
+        vol = np.sqrt(x.loc[p] @ res["S_lines"] @ x.loc[p])
+        if res["weights"].loc[p, "Cash"] > 1e-9:
+            assert np.isclose(vol, saa.TARGET_VOL[p])
+        else:
+            assert vol <= saa.TARGET_VOL[p] + 1e-9
     assert (res["weights"] >= -1e-9).all().all()
+
+
+@pytest.mark.parametrize("cur", saa.CURRENCIES)
+def test_cash_falls_with_the_profile(results, cur):
+    """The riskier the profile, the less cash."""
+    cash = results[cur]["weights"]["Cash"]
+    assert cash["Conservative"] > cash["Balanced"] > cash["Dynamic"]
 
 
 @pytest.mark.parametrize("cur", saa.CURRENCIES)
@@ -102,8 +114,10 @@ def test_shown_covariance_gives_the_target_vol(results, cur):
     """S_lines = G' Sigma G: the lines shown give the same volatility as the classes."""
     res = results[cur]
     x = res["line_weights"].drop(columns="Cash")
+    cov_classes = res["A_held"].T @ res["S_held"] @ res["A_held"]
     for p in saa.PROFILES:
-        assert np.isclose(np.sqrt(x.loc[p] @ res["S_lines"] @ x.loc[p]), res["target_vol"][p])
+        w = res["weights"].loc[p, saa.CLASSES]
+        assert np.isclose(np.sqrt(x.loc[p] @ res["S_lines"] @ x.loc[p]), np.sqrt(w @ cov_classes @ w))
 
 
 @pytest.mark.parametrize("cur", saa.CURRENCIES)

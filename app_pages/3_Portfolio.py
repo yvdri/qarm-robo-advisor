@@ -253,7 +253,12 @@ elif screen == 1:
 else:
     st.caption("Today's strategic allocation applied to historical returns in the client's reference currency.")
     c1, c2, c3, c4 = st.columns(4)
-    c1.metric("Target volatility", f"{100 * res['target_vol'][profile]:.1f}%")
+    max_vol, saa_vol = res["target_vol"][profile], taa["vol"]["SAA"]
+    max_vol_help = f"The most risk your {profile} profile accepts, per year. Cash is added so that the portfolio does not go above it."
+    if saa_vol < max_vol - 0.0005:                                       # out of reach without borrowing (Dynamic EUR)
+        max_vol_help += (f" Fully invested, your portfolio only reaches {saa_vol:.1%}: it holds no cash and stays below "
+                         "the maximum, since we never borrow to add risk.")
+    c1.metric("Maximum volatility", f"{100 * max_vol:.1f}%", help=max_vol_help)
     c2.metric("Volatility since 2001", f"{100 * stats['realised vol']:.1f}%")
     c3.metric("Annual return 2001-26", f"{100 * stats['annualised return']:.1f}%")
     c4.metric("Max drawdown", f"{100 * stats['max drawdown']:.1f}%")

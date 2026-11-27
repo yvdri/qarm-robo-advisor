@@ -100,10 +100,10 @@ def views_effect(taa, profile):
     c4.metric("Volatility", f"{vol['With views']:.1%}", f"{round(100 * (vol['With views'] - vol['SAA']), 1) + 0.0:+.1f} pts",
               delta_color="off", delta_arrow="off",
               help=f"How much the portfolio itself moves, per year (SAA: {vol['SAA']:.1%}). The small figure is the change against the SAA. "
-                   f"Target of your {profile} profile: {taa['target_vol']:.1%}.")
+                   f"Maximum of your {profile} profile: {taa['target_vol']:.1%}.")
     if vol["With views"] > taa["target_vol"] + 0.0005:                                          # alert 3
-        st.warning(f"With your views the volatility is {vol['With views']:.1%}, above the {taa['target_vol']:.1%} target of your {profile} profile.",
-                   title="More risk than your target")
+        st.warning(f"With your views the volatility is {vol['With views']:.1%}, above the {taa['target_vol']:.1%} maximum of your {profile} profile.",
+                   title="More risk than your profile accepts")
 
 
 def page_label(text):
