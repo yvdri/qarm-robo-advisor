@@ -103,13 +103,22 @@ def level(name):
     return "class" if name in CLASSES else "market"
 
 
+def is_held(name, baskets):
+    """True if the portfolio holds every line of the basket (always true when no profile is given)."""
+    if PORTFOLIO not in baskets.columns:
+        return True
+    return bool((baskets.loc[baskets[name] > 0, PORTFOLIO] > 0).all())
+
+
 def can_compare(a, b, baskets):
     """Two different choices of the same kind, or any choice against the portfolio.
 
     We refuse a market against its own class ("US Large Cap beats Equity"), or a sector against US Large Cap:
-    it would be on both sides of the view.
+    it would be on both sides of the view. B must be held: a view sells B, and we never sell what the portfolio does
+    not hold (no short selling). Otherwise the optimisation cannot sell B and moves other lines instead (the Dynamic
+    profile holds no government bonds). A can be a line at 0: the view buys it.
     """
-    if a == b or a not in baskets.columns or b not in baskets.columns:
+    if a == b or a not in baskets.columns or b not in baskets.columns or not is_held(b, baskets):
         return False
     return PORTFOLIO in (a, b) or level(a) == level(b)
 

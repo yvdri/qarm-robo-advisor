@@ -138,7 +138,7 @@ def test_a_view_stops_when_the_market_sold_is_empty(results):
 
 @pytest.mark.parametrize("cur", saa.CURRENCIES)
 @pytest.mark.parametrize("profile", saa.PROFILES)
-@pytest.mark.parametrize("a, b", [("Equity", "Gov. Bonds"), ("US Information Technology Sector", "US Health Care Sector"), ("Gold", "Portfolio")])
+@pytest.mark.parametrize("a, b", [("Gov. Bonds", "Equity"), ("US Information Technology Sector", "US Health Care Sector"), ("Gold", "Portfolio")])
 def test_a_view_keeps_the_portfolio_fully_invested(results, cur, profile, a, b):
     """Two classes, two sectors, or a market against the portfolio: the weights still add up to 1."""
     res = results[cur]

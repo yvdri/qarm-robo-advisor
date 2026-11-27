@@ -83,13 +83,9 @@ st.markdown(
     unsafe_allow_html=True,
 )
 
-ui.page_label("Your portfolio")
+ui.page_label("3 · Your portfolio")
 
-if "profile" not in st.session_state or "currency" not in st.session_state:
-    st.info("Start with the questionnaire: your portfolio depends on your profile.")
-    if st.button("Go to the questionnaire →", type="primary"):
-        st.switch_page("app_pages/1_Profile.py")
-    st.stop()
+ui.require_profile()
 
 profile = st.session_state["profile"]
 currency = st.session_state["currency"]
@@ -246,7 +242,7 @@ elif screen == 1:
 
 
 else:
-    st.caption("Today's strategic allocation applied to historical returns in the client's reference currency.")
+    st.caption("Today's strategic allocation applied to historical returns in your reference currency.")
     c1, c2, c3, c4 = st.columns(4)
     c1.metric("Expected volatility", f"{100 * taa['vol']['SAA']:.1f}%",
               help=f"How much your strategic allocation moves per year, estimated on 2001-2026. It follows from the risk "
@@ -276,8 +272,9 @@ else:
     s2.metric("2008", f"{100 * stats['2008']:.1f}%")
     s3.metric("March 2020", f"{100 * stats['March 2020']:.1f}%")
     s4.metric("2022", f"{100 * stats['2022']:.1f}%")
-    st.caption("Today's strategic weights applied to past returns (2001-11 → 2026-10), in the client's currency, "
-               "without currency hedging. This is an illustration, not an out-of-sample backtest: these weights were not known at the time.")
+    hedging = "" if currency == "USD" else ", with the US Treasuries hedged and the other dollar lines not hedged"
+    st.caption(f"Today's strategic weights applied to past returns (2001-11 → 2026-10), in your reference currency{hedging}. "
+               "This is an illustration, not an out-of-sample backtest: these weights were not known at the time.")
 
     back, forward = st.columns(2)
     with back:

@@ -89,14 +89,9 @@ st.markdown(
     unsafe_allow_html=True,
 )
 
-ui.page_label("Your convictions")
+ui.page_label("2 · Your views")
 
-if "profile" not in st.session_state or "currency" not in st.session_state:
-    st.title("Make your convictions count.")
-    st.info("Complete your profile first to create views.")
-    if st.button("Go to questionnaire →", type="primary"):
-        st.switch_page("app_pages/1_Profile.py")
-    st.stop()
+ui.require_profile()
 
 profile = st.session_state["profile"]
 currency = st.session_state["currency"]
@@ -139,7 +134,8 @@ if screen == 0:
         all_choices = list(dict.fromkeys(name for name in all_choices if name in baskets.columns))
         a = st.selectbox("I expect", all_choices, key="new_a", format_func=_choice_label)
         b_choices = [name for name in all_choices if name != a and bl.can_compare(a, name, baskets)]
-        b = st.selectbox("to outperform", b_choices, key="new_b", format_func=_choice_label)
+        b = st.selectbox("to outperform", b_choices, key="new_b", format_func=_choice_label,
+                         help="Only what your portfolio holds: a view sells it, and we never sell what you do not have.")
         prior = ui.get_taa(currency, profile, (), ui.exclusions())['returns_held']['Prior']
         assumed = bl.assumed_return(a, b, prior, baskets)
         st.markdown(f"**Initial annual return gap**  \n<span style='font-size:1.35rem;color:{ui.TEXT};'>{assumed:+.2%}</span>", unsafe_allow_html=True)
@@ -201,7 +197,7 @@ if screen == 0:
             summary = bl.view_summary(view_a, view_b, spec["size"], prior, posterior, baskets)
             with slot:
                 values = st.columns(3)
-                for column, label, value in zip(values, ("Baseline", "Your view", "BL estimate"),
+                for column, label, value in zip(values, ("SAA assumes", "Your view", "After Black-Litterman"),
                                                  (summary["assumed"], summary["target"], summary["posterior"])):
                     column.markdown(f"<div class='view-value-label'>{label}</div><div class='view-value'>{value:+.2%}</div>", unsafe_allow_html=True)
                 with st.expander("Technical details", expanded=False):
@@ -222,7 +218,7 @@ else:
     else:
         ui.views_effect(taa, profile)
         usage = taa["te"] / te_max if te_max else 0.0
-        st.markdown(f"**Tracking-error budget** · {taa['te']:.2%} of {te_max:.0%}")
+        st.markdown(f"**Tracking-error limit** · {taa['te']:.2%} of {te_max:.0%}")
         st.progress(min(max(usage, 0.0), 1.0))
     back, forward = st.columns([1, 1])
     with back:

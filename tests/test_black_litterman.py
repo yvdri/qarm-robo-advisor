@@ -212,3 +212,18 @@ def test_an_excluded_line_cannot_be_bought_by_a_view():
     views = [bl.make_view("Alternatives", "Credit", 0.04, 0.9, baskets), bl.make_view("Equity", bl.PORTFOLIO, 0.04, 0.9, baskets)]
     taa = bl.build_taa(res, "Balanced", views)
     assert np.allclose(taa["weights_held"].loc[["Gold", "US Energy Sector"]], 0)
+
+
+def test_a_view_can_only_sell_what_the_portfolio_holds():
+    """The Dynamic profile holds no government bonds: a view cannot sell them, but it can buy them."""
+    res = saa.build_saa("USD")
+    baskets = bl.view_baskets(res, "Dynamic")
+    assert not bl.can_compare("Equity", "Gov. Bonds", baskets)
+    assert not bl.can_compare("Gold", "US Treasuries 7-10Y", baskets)
+    assert bl.can_compare("Gov. Bonds", "Equity", baskets) and bl.can_compare("Gov. Bonds", bl.PORTFOLIO, baskets)
+    specs = [{"a": "Equity", "b": "Gov. Bonds", "size": 0.02, "confidence": 0.5}]
+    assert bl.views_from_specs(specs, baskets) == []                                            # a stored view that no longer applies is dropped
+    assert bl.can_compare("Equity", "Gov. Bonds", bl.view_baskets(res, "Balanced"))             # the Balanced profile holds them
+    taa = bl.build_taa(res, "Dynamic", [bl.make_view("Gov. Bonds", "Equity", 0.02, 0.6, baskets)])
+    assert taa["weights_held"]["With views"][res["A_held"]["Gov. Bonds"] > 0].sum() > 0        # the view buys some
+

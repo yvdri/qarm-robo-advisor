@@ -96,9 +96,9 @@ def views_effect(taa, profile):
     c1.metric("Expected return", f"{expected['With views']:.2%}", f"{round(100 * (expected['With views'] - expected['SAA']), 2) + 0.0:+.2f} pts",
               help=f"Expected return per year, with your views weighted by your confidence. Strategic allocation (SAA): {expected['SAA']:.2%}. "
                    "The difference is what your views add if they come true.")
-    c2.metric("Tracking error", f"{taa['te']:.2%}", f"budget {taa['te_max']:.0%}", delta_color="off", delta_arrow="off",
+    c2.metric("Tracking error", f"{taa['te']:.2%}", f"limit {taa['te_max']:.0%}", delta_color="off", delta_arrow="off",
               help="How far your portfolio is from your SAA: the volatility of the gap between their returns. In a typical year the gap is about "
-                   f"this size, up or down. It is not the change of volatility. Budget of your {profile} profile: {taa['te_max']:.0%}.")
+                   f"this size, up or down. It is not the change of volatility. Limit of your {profile} profile: {taa['te_max']:.0%}.")
     c3.metric("Information ratio", f"{taa['metrics']['information ratio']:.2f}",
               help="Extra return expected from your views per point of tracking error (expected return added divided by tracking error). "
                    "Higher means your views are used more efficiently, according to you.")
@@ -108,6 +108,15 @@ def views_effect(taa, profile):
     if vol["With views"] > vol["SAA"] + 0.0005:                                                 # alert 3
         st.info(f"Your views raise the volatility by {100 * (vol['With views'] - vol['SAA']):.1f} points, "
                 f"from {vol['SAA']:.1%} to {vol['With views']:.1%} a year.")
+
+
+def require_profile():
+    """Pages after the questionnaire: send the client back to it until a profile is chosen."""
+    if "profile" not in st.session_state or "currency" not in st.session_state:
+        st.info("Start with the questionnaire: your portfolio depends on your profile.")
+        if st.button("Go to the questionnaire →", type="primary"):
+            st.switch_page("app_pages/1_Profile.py")
+        st.stop()
 
 
 def line_name(name, currency):

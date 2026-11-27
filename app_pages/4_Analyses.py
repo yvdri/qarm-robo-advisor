@@ -1,6 +1,6 @@
 """Page 4 - analyses. Interface only: read inputs, call ``src/``, display.
 
-Every figure is shown for an investment of 100,000 in the client's currency, with one sentence of conclusion at the top
+Every figure is shown for an investment of 100 in the client's currency, as on the Portfolio page, with one sentence of conclusion at the top
 of each tab.
 """
 
@@ -15,16 +15,12 @@ from src import backtest, risk, saa
 
 ui.page_label("4 · Analyses")
 
-if "profile" not in st.session_state or "currency" not in st.session_state:
-    st.info("Start with the questionnaire: your analyses depend on your profile.")
-    if st.button("Go to the questionnaire →", type="primary"):
-        st.switch_page("app_pages/1_Profile.py")
-    st.stop()
+ui.require_profile()
 
 profile = st.session_state["profile"]
 currency = st.session_state["currency"]
 
-AMOUNT = 100_000                                             # every figure is shown for this amount
+AMOUNT = 100                                                 # every figure is shown for this amount, as on the Portfolio page
 HORIZONS = [1, 2, 3, 5, 7, 10, 15, 20]
 FIRST_HORIZON = {"In less than 3 years": 2, "In 3 to 7 years": 5, "In more than 7 years": 10}   # answer of the questionnaire
 CHANCES = {"1 chance in 20": 0.95, "1 chance in 100": 0.99}  # how bad the "bad case" is (confidence of the VaR)
@@ -185,7 +181,7 @@ if analysis_tab == "Risk analysis":
 
     with st.expander("Model details"):
         st.markdown(
-            f"Returns are assumed normal (LN6), with the expected return of your final portfolio "
+            f"Returns are assumed normal, with the expected return of your final portfolio "
             f"(Black-Litterman) **μ = {mu_p:.2%}** and its volatility **σ = {sigma_p:.2%}** per year. "
             f"Over T years the mean is μT and the volatility σ√T, without compounding. "
             f"Value at Risk = −μT + z σ√T = **{1 - bad / AMOUNT:.2%}**, Expected Shortfall = **{1 - bad_average / AMOUNT:.2%}**. "
@@ -225,7 +221,7 @@ elif analysis_tab == "Diversification":
     cards[0].metric("Diversification ratio", f"{diversification_ratio:.2f}", help="A value above 1 means diversification lowers portfolio volatility relative to weighted individual volatilities.")
     if pd.isna(concentration_index):
         concentration_display = "N/A"
-        concentration_help = "Unavailable because relative risk contributions are not a non-negative probability distribution."
+        concentration_help = "Not shown: one line lowers the risk of the portfolio (negative risk contribution)."
     else:
         concentration_display = f"{concentration_index:.2f}"
         concentration_help = "0 means equal risk contributions; 1 means risk is fully concentrated in one asset."
