@@ -547,10 +547,10 @@ else:
 
     exposure_card = (
         "<div class='currency-card'>"
-        "<div class='currency-card-label'>USD exposure</div>"
+        "<div class='currency-card-label'>Foreign currency exposure</div>"
         f"<div class='currency-exposure-value'>{exposed:.0%}</div>"
         f"<div class='currency-exposure-track'><div class='currency-exposure-fill' style='width:{100 * exposed:.1f}%;'></div></div>"
-        f"<div class='currency-card-note' title='Everything except your {saa.LOCAL_BONDS[currency]} and the hedged US Treasuries is exposed to USD exchange rate movements.'>Of your portfolio is exposed to USD exchange rate movements.</div>"
+        f"<div class='currency-card-note' title='Everything except your {saa.LOCAL_BONDS[currency]} and the hedged US Treasuries is in foreign currencies.'>Of your portfolio is in foreign currencies, mostly the US dollar.</div>"
         "</div>"
     )
 
