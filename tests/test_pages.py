@@ -117,14 +117,16 @@ def test_portfolio_page_shows_the_portfolio_with_views():
     assert not at.exception
     assert any("<h1>Meet your portfolio.</h1>" in markdown.value for markdown in at.markdown)
     assert at.subheader[0].value == "Where the capital goes, and where the risk comes from"   # one portfolio, SAA and views together
-    assert [metric.label for metric in at.metric][:4] == ["Expected return", "Tracking error", "Information ratio", "Volatility"]
+    assert [metric.label for metric in at.metric] == ["Expected return", "Expected volatility"]   # the effect of the views is on the Views page
+    assert all(metric.delta for metric in at.metric)                                             # change against the SAA
     assert not [button for button in at.button if button.label == "Add my views →"]
 
 
 def test_portfolio_page_without_views_is_the_saa():
     at = run_page("3_Portfolio.py")
     assert not at.exception
-    assert "Tracking error" not in [metric.label for metric in at.metric]
+    assert [metric.label for metric in at.metric] == ["Expected return", "Expected volatility"]
+    assert not any(metric.delta for metric in at.metric)
     assert [button for button in at.button if button.label == "Add my views →"]
     assert at.subheader[0].value == "Where the capital goes, and where the risk comes from"
 

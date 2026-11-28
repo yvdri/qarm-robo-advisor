@@ -86,25 +86,20 @@ def client_views(res):
     return bl.views_from_specs(st.session_state.get("view_specs", []), baskets)
 
 
-def views_effect(taa, profile):
-    """The four figures of the portfolio with the views, each with a short help, then alert 3.
+def portfolio_figures(taa, has_views):
+    """Expected return and volatility of the portfolio, with the change against the SAA when there are views, then alert 3.
 
-    Shared by the Views and Portfolio pages. ``taa`` is the result of ``black_litterman.build_taa``.
+    ``taa`` is the result of ``black_litterman.build_taa`` (without views, "With views" is the SAA).
     """
     expected, vol = taa["expected_return"], taa["vol"]
-    c1, c2, c3, c4 = st.columns(4)
-    c1.metric("Expected return", f"{expected['With views']:.2%}", f"{round(100 * (expected['With views'] - expected['SAA']), 2) + 0.0:+.2f} pts",
-              help=f"Expected return per year, with your views weighted by your confidence. Strategic allocation (SAA): {expected['SAA']:.2%}. "
-                   "The difference is what your views add if they come true.")
-    c2.metric("Tracking error", f"{taa['te']:.2%}", f"limit {taa['te_max']:.0%}", delta_color="off", delta_arrow="off",
-              help="How far your portfolio is from your SAA: the volatility of the gap between their returns. In a typical year the gap is about "
-                   f"this size, up or down. It is not the change of volatility. Limit of your {profile} profile: {taa['te_max']:.0%}.")
-    c3.metric("Information ratio", f"{taa['metrics']['information ratio']:.2f}",
-              help="Extra return expected from your views per point of tracking error (expected return added divided by tracking error). "
-                   "Higher means your views are used more efficiently, according to you.")
-    c4.metric("Volatility", f"{vol['With views']:.1%}", f"{round(100 * (vol['With views'] - vol['SAA']), 1) + 0.0:+.1f} pts",
+    c1, c2 = st.columns(2)
+    c1.metric("Expected return", f"{expected['With views']:.2%}",
+              f"{round(100 * (expected['With views'] - expected['SAA']), 2) + 0.0:+.2f} pts" if has_views else None,
+              help="Expected return per year" + (f", with your views weighted by your confidence. SAA: {expected['SAA']:.2%}." if has_views else "."))
+    c2.metric("Expected volatility", f"{vol['With views']:.2%}",
+              f"{round(100 * (vol['With views'] - vol['SAA']), 2) + 0.0:+.2f} pts" if has_views else None,
               delta_color="off", delta_arrow="off",
-              help=f"How much the portfolio itself moves, per year (SAA: {vol['SAA']:.1%}). The small figure is the change against the SAA.")
+              help="How much the portfolio moves, per year" + (f". SAA: {vol['SAA']:.2%}." if has_views else "."))
     if vol["With views"] > vol["SAA"] + 0.0005:                                                 # alert 3
         st.info(f"Your views raise the volatility by {100 * (vol['With views'] - vol['SAA']):.1f} points, "
                 f"from {vol['SAA']:.1%} to {vol['With views']:.1%} a year.")

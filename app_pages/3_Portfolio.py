@@ -140,10 +140,11 @@ if screen == 0:
     if has_views:
         st.caption("Your strategic allocation (SAA) moved by your views. Change the views on the **Views** page, "
                    "the profile or the currency on the **Profile** page.")
-        ui.views_effect(taa, profile)
     else:
         st.caption("Your strategic allocation (SAA), built by risk budgeting. Your views, if you add some, move it a little. "
                    "Change the profile or the currency on the **Profile** page.")
+    ui.portfolio_figures(taa, has_views)
+    if not has_views:
         if st.button("Add my views →"):
             st.switch_page("app_pages/2_Views.py")
 
