@@ -197,8 +197,7 @@ def build_taa(saa_result, profile, views, te_max = None):
     omega = omega_from_confidence(P, cov_matrix, confidence) if used else None
     mu_bar = posterior_returns(implied_mu, cov_matrix, P, Q, omega)
 
-    fixed = ~(P != 0).any(axis = 0)                                      # lines that no view is about keep their SAA weight
-    optimized_weights = optimization.solve_QP(mu_bar, cov_matrix, rf, 1 / implied_phi, x0, te_max, fixed)
+    optimized_weights = optimization.solve_QP(mu_bar, cov_matrix, rf, 1 / implied_phi, x0, te_max, P)   # moves only along the views
 
     weights_held = pd.DataFrame({"SAA": x0, "With views": optimized_weights}, index = lines)
     risk_held = pd.DataFrame({"SAA": risk.risk_contributions(x0, cov_matrix), "With views": risk.risk_contributions(optimized_weights, cov_matrix)}, index = lines)

@@ -136,6 +136,31 @@ def test_a_view_stops_when_the_market_sold_is_empty(results):
     assert np.allclose(others["With views"], others["SAA"])
 
 
+@pytest.mark.parametrize("cur, profile, a, b, size, confidence", [
+    ("EUR", "Balanced", "US Large Cap Equity", "Europe Equity", 0.02, 0.65),
+    ("USD", "Dynamic", "Equity", "Credit", 0.04, 0.6),
+])
+def test_when_basket_b_is_empty_basket_a_keeps_its_proportions(results, cur, profile, a, b, size, confidence):
+    """B is sold until it is empty, then the view stops: the lines of A all go up in the proportions of the basket
+    (no sector of US Large Cap goes down), and the tracking error stays below the limit."""
+    res = results[cur]
+    baskets = bl.view_baskets(res, profile)
+    taa = bl.build_taa(res, profile, [bl.make_view(a, b, size, confidence, baskets)])
+    w = taa["weights_held"]
+    tilt = w["With views"] - w["SAA"]
+    p = (baskets[a] - baskets[b]).reindex(w.index)
+    assert np.allclose(w.loc[p < 0, "With views"], 0, atol = 1e-8)                                # B is empty
+    assert np.allclose(tilt, tilt[p > 0].sum() * p, atol = 1e-8)                               # the move is the view, nothing else
+    assert (tilt[p > 0] > 0).all() and taa["te"] < bl.TE_MAX[profile]
+
+
+def test_a_strong_sector_view_is_computed(results):
+    """This view stopped the solver when every line could move on its own."""
+    res = results["CHF"]
+    view = bl.make_view("US Industrials Sector", "US Information Technology Sector", 0.04, 0.5, bl.view_baskets(res, "Dynamic"))
+    assert bl.build_taa(res, "Dynamic", [view])["te"] <= bl.TE_MAX["Dynamic"] + 1e-6
+
+
 @pytest.mark.parametrize("cur", saa.CURRENCIES)
 @pytest.mark.parametrize("profile", saa.PROFILES)
 @pytest.mark.parametrize("a, b", [("Gov. Bonds", "Equity"), ("US Information Technology Sector", "US Health Care Sector"), ("Gold", "Portfolio")])

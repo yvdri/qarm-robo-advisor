@@ -27,36 +27,34 @@ def active_metrics(x, x0, mu_bar, cov_matrix, rf):
     return {"active return": active_return, "tracking error": te, "information ratio": information_ratio}
 
 
-def solve_QP(mu_bar, cov_matrix, rf, gam, x0, te_max = None, fixed = None):
-    """Finds the weights of the final portfolio. They add up to 1, like the SAA x0 (fully invested).
+def solve_QP(mu_bar, cov_matrix, rf, gam, x0, te_max, P):
+    """Finds the weights of the final portfolio: x = x0 + P' k, one size k per view.
 
-    gam is the risk aversion of the SAA, x0 the SAA, te_max the tracking error limit (none if None), and fixed
-    the lines that keep their SAA weight.
+    gam is the risk aversion of the SAA, x0 the SAA, te_max the tracking error limit (none if None) and P the views
+    (one row per view, adding up to 0). The portfolio only moves along the views: a view buys A and sells B, the other
+    lines keep their SAA weight, and when B reaches 0 the view stops there. The weights still add up to 1 (fully invested).
+    Without limits the optimum is already of this form, so the result only differs when no short selling binds.
     """
     x0 = np.asarray(x0, dtype = float)
-    free = np.ones(len(x0), dtype = bool) if fixed is None else ~np.asarray(fixed, dtype = bool)
-    if not free.any():                                                   # a fixed line keeps its SAA weight
+    D = np.asarray(P, dtype = float).reshape(-1, len(x0)).T             # lines x views
+    if D.shape[1] == 0:                                                  # no view: the SAA
         return x0.copy()
 
-    def full(y):                                                         # the whole portfolio, from the weights of the free lines
-        x = x0.copy()
-        x[free] = y
-        return x
+    def full(k):
+        return x0 + D @ k
 
-    y0 = x0[free]
-    # fully invested (1'x = 1): a view buys A by selling B (this is why every view is relative and adds up to 0).
-    # And no short selling
-    constraints = [LinearConstraint(np.ones(len(y0)), lb = y0.sum(), ub = y0.sum()), LinearConstraint(np.eye(len(y0)), 0)]
+    constraints = [LinearConstraint(D, lb = -x0)]                        # no short selling: x0 + P'k >= 0
     # the tracking error is a limit set by the profile, not a target to reach. tau does not matter here (see omega), so there
     # is nothing to calibrate: the views give the direction, the confidence gives the size, the limit only protects
     if te_max is not None:
         # only an upper bound: a lower bound at 0 would be active at the start (the SAA) and stop the solver there.
-        # jac: the gradient of TE^2, 2 Sigma (x - x0), given to the solver so that it does not estimate it
-        constraints.append(NonlinearConstraint(lambda y: tracking_error(full(y), x0, cov_matrix) ** 2, -np.inf, te_max ** 2,
-                                               jac = lambda y: 2 * (cov_matrix @ (full(y) - x0))[free]))
-    # gradient of QP: Sigma x - gam (mu_bar - rf), on the free lines
-    res = minimize(lambda y: QP(full(y), cov_matrix, mu_bar - rf, gam), y0, jac = lambda y: (cov_matrix @ full(y) - gam * (mu_bar - rf))[free],
+        # jac: the gradient of TE^2, 2 D' Sigma D k, given to the solver so that it does not estimate it
+        constraints.append(NonlinearConstraint(lambda k: tracking_error(full(k), x0, cov_matrix) ** 2, -np.inf, te_max ** 2,
+                                               jac = lambda k: 2 * D.T @ cov_matrix @ (D @ k)))
+    # gradient of QP: D' (Sigma x - gam (mu_bar - rf))
+    res = minimize(lambda k: QP(full(k), cov_matrix, mu_bar - rf, gam), np.zeros(D.shape[1]),
+                   jac = lambda k: D.T @ (cov_matrix @ full(k) - gam * (mu_bar - rf)),
                    options = {'disp': False, 'ftol': 1e-12, 'maxiter': 1000}, constraints = constraints)
     if not res.success:                                                  # never show a portfolio the solver did not finish
         raise RuntimeError(f"The final portfolio could not be computed: {res.message}")
-    return full(res.x)
+    return np.maximum(full(res.x), 0.0)                                  # a weight of -1e-17 is a 0 (no "-0.00%" on the page)
