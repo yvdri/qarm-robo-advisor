@@ -97,7 +97,7 @@ notebooks/   ◄── explore, plot, check ──     src/*.py : pure functions
                                        app.py : navigation, theme      ui.py : style helpers, cached calls
 ```
 
-- **`scripts/`** are one-off jobs run by hand: the two download scripts (the only code that goes online) and `build_clean_data.py` (raw → clean). The app does not run them.
+- **`scripts/`** are one-off jobs run by hand: `download_rates.py` (the only code that goes online) and `build_clean_data.py` (raw → clean). The app does not run them.
 - **`data/clean/`** is what the engine reads. Nothing in `src/` or `app_pages/` touches `data/raw/`.
 - **`notebooks/`** are the lab: exploratory data analysis, checks, plots, and the step-by-step explanation of a method (`03_saa.ipynb`, `04_black_litterman.ipynb`, `05_analyses.ipynb`). They are for the authors and are not imported by the app.
 - **`src/`** is the engine: pure functions with type hints and a short docstring saying what each one does. Each function has at least one invariant test in `tests/`. Moving a method from a notebook to `src/` is the step that makes it reusable, testable and callable from the site.

@@ -1,25 +1,7 @@
-"""One-off download of the short rates that Datastream does not provide: SARON and EURIBOR.
+"""Downloads the short rates that Datastream does not have: SARON (SNB) and EURIBOR (ECB), into data/raw/.
 
-Role
-----
-Everything else (index levels, FX, US T-bill) comes from Datastream and is already in
-``data/raw/datastream.xlsx``. This script fetches the two missing short rates from their
-official publishers and writes the responses to ``data/raw/`` byte for byte. Nothing is
-parsed or cleaned here: cleaning is done by ``scripts/build_clean_data.py``. This is the
-ONLY place that goes online; the app reads files and never needs a network connection
-(see the README, "Règles d'architecture").
-
-Sources
--------
-- SNB data portal (CHF), cube ``zimoma``: monthly money-market rates. Column ``SARON`` runs from
-  1999-06; the same file also holds EURIBOR, SOFR, EUR STR, SONIA and TONA.
-- SNB data portal (CHF), cube ``snbgwdzid``: daily SNB policy rate and SARON. SARON runs from 2009-08.
-- ECB data portal (EUR), dataflow ``FM``: EURIBOR 1M, 3M, 6M and 12M, monthly average of the
-  daily fixings, from 1994-01. The ECB does not publish a daily EURIBOR series.
-
-Usage (from the repository root)::
-
-    python scripts/download_rates.py
+The files are written as they are; scripts/build_clean_data.py cleans them. The only code of the project that goes online.
+Run once from the repository root: python scripts/download_rates.py
 """
 
 from __future__ import annotations
