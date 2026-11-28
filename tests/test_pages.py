@@ -39,8 +39,8 @@ def test_views_page_adds_a_view_and_shows_its_effect():
     assert not at.metric                                         # the figures are on the second screen
     at = [button for button in at.button if button.label == "Review portfolio impact →"][0].click().run()
     assert not at.exception
-    assert [metric.label for metric in at.metric] == ["Expected return", "Tracking error", "Information ratio", "Volatility"]   # no cash: the portfolio is fully invested
-    tracking_error = float(at.metric[1].value.strip("%")) / 100
+    assert [metric.label for metric in at.metric] == ["Expected return", "Expected volatility", "Tracking error", "Information ratio"]
+    tracking_error = float(at.metric[2].value.strip("%")) / 100
     assert 0 < tracking_error <= 0.02                            # inside the budget of the Balanced profile
     helps = {metric.label: metric.help for metric in at.metric}  # each figure has a short help
     assert all(helps.values())
@@ -115,7 +115,7 @@ def test_portfolio_page_shows_the_portfolio_with_views():
     specs = [{"id": 1, "a": "Emerging Markets Equity", "b": "US Large Cap Equity", "size": 0.02, "confidence": 0.5}]
     at = run_page("3_Portfolio.py", view_specs=specs)
     assert not at.exception
-    assert at.title[0].value == "Meet your portfolio."
+    assert any("<h1>Meet your portfolio.</h1>" in markdown.value for markdown in at.markdown)
     assert at.subheader[0].value == "Where the capital goes, and where the risk comes from"   # one portfolio, SAA and views together
     assert [metric.label for metric in at.metric][:4] == ["Expected return", "Tracking error", "Information ratio", "Volatility"]
     assert not [button for button in at.button if button.label == "Add my views →"]
