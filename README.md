@@ -84,7 +84,7 @@ pip install -r requirements.txt
 streamlit run app.py
 ```
 
-For the notebooks, the data scripts and the tests: `pip install -r requirements-dev.txt` (jupyter, matplotlib, openpyxl, pytest), then `pytest`.
+For the notebooks and the data scripts: `pip install jupyter==1.1.1 matplotlib==3.11.2 openpyxl==3.1.5`.
 
 ## Repository
 
@@ -102,8 +102,7 @@ qarm-robo-advisor/
 │   └── backtest.py         # rolling backtest, benchmark of each profile
 ├── data/                   # raw/ (SNB and ECB rates; workbooks kept locally), clean/ (read by the app)
 ├── scripts/                # download_rates.py, build_clean_data.py
-├── notebooks/              # 01 data, 02 SAA, 03 Black-Litterman, 04 analyses
-└── tests/                  # tests of the engine and of the pages (pytest)
+└── notebooks/              # 01 data, 02 SAA, 03 Black-Litterman, 04 analyses
 ```
 
 ## Team

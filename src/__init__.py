@@ -1,8 +1,8 @@
 """Quantitative engine of the QARM II robo-advisor.
 
-Rules (see the README, "Architecture rules"):
+Rules:
 - No ``import streamlit`` anywhere in this package.
-- Pure, testable functions with a short docstring; each one has at least one test in ``tests/``.
+- Pure functions with a short docstring.
 - Monthly returns; annualisation is always mu * 12, Sigma * 12, sigma * sqrt(12).
 
 Conventions:

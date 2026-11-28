@@ -1,6 +1,5 @@
-# What the deployed site needs to run. Everything we only use to work on the project
-# (tests, notebooks, data scripts) is in requirements-dev.txt.
-# Versions are pinned: the ones the app and the tests were checked with (Python 3.11). Change them together.
+# What the site needs, with the versions it was checked with (Python 3.11).
+# The notebooks and the data scripts also need jupyter, matplotlib and openpyxl (see the README).
 
 # Web app
 streamlit==1.67.0

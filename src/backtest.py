@@ -102,11 +102,6 @@ def run_backtest(returns, cash_returns, strategy, window_months=60, rebalance_ev
     return pd.DataFrame(rows, index=returns.index[window_months:])
 
 
-def ex_post_tracking_error(portfolio_returns, reference_returns):
-    """std(e_t) sqrt(12), with e_t the monthly return of the portfolio minus the one of the reference (LN2)."""
-    return float((portfolio_returns - reference_returns).std() * np.sqrt(12))
-
-
 def performance_metrics(portfolio_returns, cash_returns):
     """Annualised return and volatility, Sharpe ratio (above cash) and max drawdown of monthly returns."""
     vol = portfolio_returns.std() * np.sqrt(12)
