@@ -4,7 +4,7 @@ We start from the SAA and work out the returns it assumes, mix them with the vie
 and look for the portfolio that fits them without moving too far from the SAA. build_taa runs all of this.
 
 The choices that are ours (baskets, Q, omega, the tracking-error limit, fully invested, relative views only) are
-explained at the end of notebooks/04_black_litterman.ipynb, in section 6. No Streamlit in this file.
+explained in notebooks/04_black_litterman.ipynb, section "Where our choices come from". No Streamlit in this file.
 """
 
 from typing import NamedTuple
@@ -35,7 +35,7 @@ class View(NamedTuple):
 
 
 def historical_sharpe(x0, cov_matrix, mu_hat, rf):
-    """Sharpe ratio of the SAA on past data: its expected Sharpe ratio in the prior (LN4)."""
+    """Sharpe ratio of the SAA on past data: its expected Sharpe ratio in the prior."""
     SR_x0 = (x0 @ mu_hat - rf) / np.sqrt(x0 @ cov_matrix @ x0)
     return SR_x0
 
