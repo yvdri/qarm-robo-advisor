@@ -147,6 +147,7 @@ if analysis_tab == "Risk analysis":
         """,
         unsafe_allow_html=True,
     )
+    st.caption(f"Based on the expected return of your portfolio, {mu_p:.1%} a year with your views included, and its volatility, {sigma_p:.1%}.")
     controls = st.columns([1.05, 0.95])
     horizon = controls[0].select_slider(
         "Investment horizon", options=HORIZONS, value=FIRST_HORIZON.get(st.session_state.get("answers", {}).get("horizon"), 5),
@@ -401,7 +402,7 @@ elif analysis_tab == "Stress tests":
             f"<div class='stress-return' style='color:{portfolio_color};'>{portfolio_return:+.1%}</div>"
             "<div class='stress-divider'></div>"
             f"<div class='stress-label'>Recovery period</div><div class='stress-detail'>{recovery_display}</div>"
-            f"<div class='stress-label'>Benchmark</div><div class='stress-detail'>{benchmark_results[label]:+.1%}</div>"
+            f"<div class='stress-label'>Benchmark ({BENCHMARK_EQUITY:.0%} world equities, {1 - BENCHMARK_EQUITY:.0%} government bonds)</div><div class='stress-detail'>{benchmark_results[label]:+.1%}</div>"
             "</div>"
         )
     st.markdown("<div class='stress-card-grid'>" + "".join(stress_cards) + "</div>", unsafe_allow_html=True)
