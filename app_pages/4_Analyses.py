@@ -38,15 +38,6 @@ def years_text(years):
     return f"{years} year" + ("s" if years > 1 else "")
 
 
-def months_text(months):
-    """How long the portfolio took to get back to its starting value."""
-    if months == 0:
-        return "it never fell below its starting value"
-    if months is None:
-        return "it has not recovered yet"
-    return f"it took {months} months to get back to {money(AMOUNT)}"
-
-
 def takeaway(text):
     """The sentence an investor should remember from the tab."""
     st.markdown(f"<div class='analysis-takeaway'>{text}</div>", unsafe_allow_html=True)

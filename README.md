@@ -8,8 +8,8 @@ A Streamlit web app that builds a portfolio for each client from their risk prof
 
 1. **Profile.** Six questions: three on the *capacity* to take risk (horizon, share of savings, income), three on the *willingness* (reaction to a 20% fall, largest acceptable loss, goal). Each part gives a profile and the recommended one is the more prudent of the two; a short horizon or a small acceptable loss caps it. The client then chooses a profile (with a warning if it is riskier than the recommended one), a currency (USD, CHF, EUR) and the lines to exclude, if any.
 2. **Views.** Up to 5 views "A beats B": two asset classes, two markets, two S&P 500 sectors, or one of them against the rest of the portfolio, each with a strength (1%, 2% or 4% a year) and a confidence. A second screen shows what the views change: expected return, volatility, tracking error, information ratio.
-3. **Portfolio.** The final portfolio (the SAA when there are no views): capital against risk by asset class, the holdings line by line and by sector with the change against the SAA, and the history of today's portfolio since 2001.
-4. **Analyses.** Range of outcomes and probability of loss over the client's horizon, Gaussian VaR and ES, diversification, stress tests, a backtest against a benchmark of the profile, and the currency effect. Amounts are for 100 in the client's currency.
+3. **Portfolio.** The final portfolio (the SAA when there are no views): its expected return and volatility, capital against risk by asset class, the holdings line by line and by sector with the change against the SAA, and the history of today's portfolio since 2001.
+4. **Analyses.** Range of outcomes and probability of loss over the client's horizon, with the returns compounded; Gaussian VaR and ES, diversification, stress tests, a backtest against a benchmark of the profile, and the currency effect. Amounts are for 100 in the client's currency.
 
 ## Method
 
