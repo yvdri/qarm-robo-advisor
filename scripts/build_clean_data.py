@@ -132,10 +132,8 @@ meta = pd.DataFrame(
 )
 OUT.mkdir(parents=True, exist_ok=True)
 prices.index.name = ret.index.name = weights.index.name = "date"
-prices.to_csv(OUT / "monthly_prices.csv", float_format="%.6f")
 ret.to_csv(OUT / "monthly_returns.csv", float_format="%.8f")
 meta.to_csv(OUT / "series.csv", index=False)
 weights.to_csv(OUT / "sp500_sector_weights.csv", float_format="%.6f")
-print(f"monthly_prices.csv: {prices.shape[0]} months x {prices.shape[1]} series")
 print(f"monthly_returns.csv: {ret.shape[0]} months x {ret.shape[1]} columns ({START} to {END}), no missing value")
 print(f"sp500_sector_weights.csv: {weights.shape[0]} months x {weights.shape[1]} sectors")

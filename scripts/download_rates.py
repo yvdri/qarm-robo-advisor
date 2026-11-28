@@ -17,11 +17,7 @@ ECB_URL = "https://data-api.ecb.europa.eu/service/data/FM/M.U2.EUR.RT.MM.EURIBOR
 # file name -> (url, text the response must start with once the optional BOM is removed)
 DOWNLOADS: dict[str, tuple[str, str]] = {
     "snb_money_market_monthly.csv": (SNB_URL.format(cube="zimoma"), '"CubeId";"zimoma"'),
-    "snb_saron_daily.csv": (SNB_URL.format(cube="snbgwdzid"), '"CubeId";"snbgwdzid"'),
-    "ecb_euribor_1m_monthly.csv": (ECB_URL.format(tenor="1M"), "KEY,FREQ"),
     "ecb_euribor_3m_monthly.csv": (ECB_URL.format(tenor="3M"), "KEY,FREQ"),
-    "ecb_euribor_6m_monthly.csv": (ECB_URL.format(tenor="6M"), "KEY,FREQ"),
-    "ecb_euribor_12m_monthly.csv": (ECB_URL.format(tenor="1Y"), "KEY,FREQ"),
 }
 
 

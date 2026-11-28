@@ -22,3 +22,6 @@ venv/
 ~$*
 .idea/
 .vscode/
+
+# Datastream and MacroMicro workbooks: kept locally, not shared (see the README, Data)
+data/raw/*.xlsx
