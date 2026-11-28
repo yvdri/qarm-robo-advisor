@@ -184,3 +184,25 @@ def test_recovery_months_counts_from_the_start_of_the_episode():
     assert risk.recovery_months(x, returns, "2020-01", "2020-02") == 5
     assert risk.recovery_months(x, returns, "2020-05", "2020-06") == 0      # never below its starting value
     assert risk.recovery_months(x, returns.iloc[:4], "2020-01", "2020-02") is None   # still below at the end of the data
+
+
+def test_compounded_outcomes_match_a_simulation():
+    """Expected value (1 + mu)^T, VaR, ES and probability of loss of the compounded value, against 2 million draws of a
+    lognormal law with the same yearly mean and volatility."""
+    mu, sigma, T, alpha = 0.07, 0.08, 10, 0.95
+    out = risk.compounded_outcomes(mu, sigma, T, alpha)
+    v2 = np.log(1 + (sigma / (1 + mu)) ** 2)
+    one_year = np.exp(np.random.default_rng(0).normal(np.log(1 + mu) - v2 / 2, np.sqrt(v2), 2_000_000))
+    assert np.isclose(one_year.mean(), 1 + mu, atol=1e-3) and np.isclose(one_year.std(), sigma, atol=1e-3)
+    value = np.exp(np.random.default_rng(1).normal((np.log(1 + mu) - v2 / 2) * T, np.sqrt(v2 * T), 2_000_000))
+    worst = np.quantile(value, 1 - alpha)
+    assert np.isclose(out["expected"], (1 + mu) ** T) and np.isclose(value.mean(), out["expected"], rtol=1e-3)
+    assert np.isclose(out["worst"], worst, rtol=1e-3) and np.isclose(out["worst_average"], value[value <= worst].mean(), rtol=1e-3)
+    assert np.isclose(out["loss_probability"], (value < 1).mean(), atol=1e-3)
+
+
+def test_compounded_outcomes_stay_close_to_the_gaussian_ones_over_one_year():
+    """For a portfolio like ours (7% expected, 7.7% volatility), one year of compounding changes the Gaussian figures of LN6 by less than 1 point."""
+    out = risk.compounded_outcomes(0.07, 0.077, 1, 0.95)
+    assert abs((1 - out["worst"]) - risk.gaussian_var(0.07, 0.077, 1, 0.95)) < 0.01
+    assert abs(out["loss_probability"] - risk.loss_probability(0.07, 0.077, 1)) < 0.01

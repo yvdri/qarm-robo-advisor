@@ -159,10 +159,11 @@ if analysis_tab == "Risk analysis":
     )
     alpha = CHANCES[chance]
 
-    expected = AMOUNT * (1 + mu_p * horizon)
-    bad = AMOUNT * (1 - risk.gaussian_var(mu_p, sigma_p, horizon, alpha))         # the VaR, as what is left
-    bad_average = AMOUNT * (1 - risk.gaussian_es(mu_p, sigma_p, horizon, alpha))  # the ES, as what is left
-    loss = risk.loss_probability(mu_p, sigma_p, horizon)
+    outcomes = risk.compounded_outcomes(mu_p, sigma_p, horizon, alpha)          # returns compounded over the horizon
+    expected = AMOUNT * float(outcomes["expected"])
+    bad = AMOUNT * float(outcomes["worst"])                                       # the VaR, as what is left
+    bad_average = AMOUNT * float(outcomes["worst_average"])                       # the ES, as what is left
+    loss = float(outcomes["loss_probability"])
 
     def probability_text(value):
         """Readable probability without turning a small positive probability into 0%."""
@@ -196,12 +197,10 @@ if analysis_tab == "Risk analysis":
     )
     cards[3].markdown(f"<div class='risk-card-caption'>Estimated chance of ending below {money(AMOUNT)}.</div>", unsafe_allow_html=True)
 
-    # the range of outcomes, year by year: the same normal law as the VaR, with mean mu t and volatility sigma sqrt(t)
+    # the range of outcomes, year by year: the same law as the VaR, returns compounded
     t = np.linspace(0, horizon, 121)
-    z = norm.ppf(alpha)
-    median = AMOUNT * (1 + mu_p * t)
-    low = AMOUNT * (1 + mu_p * t - z * sigma_p * np.sqrt(t))
-    high = AMOUNT * (1 + mu_p * t + z * sigma_p * np.sqrt(t))
+    path = risk.compounded_outcomes(mu_p, sigma_p, t, alpha)
+    median, low, high = AMOUNT * path["expected"], AMOUNT * path["worst"], AMOUNT * path["best"]
     hover = "%{y:,.0f} " + currency + "<extra></extra>"
     fig = go.Figure()
     fig.add_trace(go.Scatter(x=t, y=high, mode="lines", line=dict(color=ui.ADDED, width=1), name=f"Favourable outcome ({tail_display})", hovertemplate=hover))
@@ -214,7 +213,7 @@ if analysis_tab == "Risk analysis":
     fig.update_yaxes(tickformat=",.0f", fixedrange=True)
     ui.plotly_layout(fig, height=245, y_title=f"Value ({currency})")
 
-    losses = [risk.loss_probability(mu_p, sigma_p, years) for years in HORIZONS]
+    losses = [float(risk.compounded_outcomes(mu_p, sigma_p, years, alpha)["loss_probability"]) for years in HORIZONS]
     loss_labels = [probability_text(value) for value in losses]
     fig_loss = go.Figure(go.Bar(
         x=[years_text(years) for years in HORIZONS], y=losses,
@@ -239,23 +238,31 @@ if analysis_tab == "Risk analysis":
         st.plotly_chart(fig_loss, width="stretch", config=ui.PLOTLY_CONFIG, alt="Probability of a loss for each horizon")
 
     with st.expander("Model details"):
+        def change(value):
+            """What is left of the amount, said as a gain or a loss."""
+            gap = value / AMOUNT - 1
+            return f"a loss of {-gap:.1%}" if gap < 0 else f"a gain of {gap:.1%}"
+
         st.markdown(
-            f"Returns are assumed normal, with the expected return of your final portfolio "
-            f"(Black-Litterman) **μ = {mu_p:.2%}** and its volatility **σ = {sigma_p:.2%}** per year. "
-            f"Over T years the mean is μT and the volatility σ√T, without compounding. "
-            f"Value at Risk = −μT + z σ√T = **{1 - bad / AMOUNT:.2%}**, Expected Shortfall = **{1 - bad_average / AMOUNT:.2%}**. "
+            f"The returns are compounded: the log of the value after T years is normal, with the expected return "
+            f"**μ = {mu_p:.2%}** and the volatility **σ = {sigma_p:.2%}** per year of your final portfolio (Black-Litterman). "
+            f"This is the Gaussian VaR of the course applied to log returns. After {years_text(horizon)}: expected value "
+            f"{money(expected)}; in the worst {tail_display} of cases at most {money(bad)} ({change(bad)}, the VaR), "
+            f"{money(bad_average)} on average ({change(bad_average)}, the Expected Shortfall). "
             "Real markets have more extreme months than the normal law, so the bad case may be underestimated."
         )
-        mu_horizon, sigma_horizon = mu_p * horizon, sigma_p * np.sqrt(horizon)
-        threshold = mu_horizon - z * sigma_horizon
-        x_values = np.linspace(mu_horizon - 4 * sigma_horizon, mu_horizon + 4 * sigma_horizon, 500)
-        tail = x_values[x_values <= threshold]
+        v = np.sqrt(np.log(1 + (sigma_p / (1 + mu_p)) ** 2) * horizon)                 # volatility of the log value
+        a = horizon * np.log(1 + mu_p) - v ** 2 / 2                                     # its mean
+        threshold = bad / AMOUNT - 1
+        x_values = np.linspace(np.exp(a - 4 * v) - 1, np.exp(a + 4 * v) - 1, 500)       # return over the horizon
+        density = norm.pdf(np.log(1 + x_values), a, v) / (1 + x_values)                 # lognormal density of the return
+        tail = x_values <= threshold
         fig_risk = go.Figure()
-        fig_risk.add_trace(go.Scatter(x=tail, y=norm.pdf(tail, mu_horizon, sigma_horizon), mode="lines", fill="tozeroy",
+        fig_risk.add_trace(go.Scatter(x=x_values[tail], y=density[tail], mode="lines", fill="tozeroy",
                                       line=dict(color=ui.NEGATIVE, width=1), fillcolor="rgba(240, 143, 166, 0.28)", name=f"Adverse outcomes ({tail_display})", hoverinfo="skip"))
-        fig_risk.add_trace(go.Scatter(x=x_values, y=norm.pdf(x_values, mu_horizon, sigma_horizon), mode="lines",
-                                      line=dict(color=ui.ACCENT, width=2), name="Normal distribution", hoverinfo="skip"))
-        fig_risk.add_vline(x=threshold, line=dict(color=ui.NEGATIVE, dash="dash"), annotation_text=f"VaR: {threshold:.1%}", annotation_position="top left")
+        fig_risk.add_trace(go.Scatter(x=x_values, y=density, mode="lines",
+                                      line=dict(color=ui.ACCENT, width=2), name="Distribution of the return", hoverinfo="skip"))
+        fig_risk.add_vline(x=threshold, line=dict(color=ui.NEGATIVE, dash="dash"), annotation_text=f"VaR: {threshold:+.1%}", annotation_position="top left")
         fig_risk.update_xaxes(title=f"Return over {years_text(horizon)}", tickformat=".0%", showgrid=False)
         fig_risk.update_yaxes(title="Density", showgrid=False, showticklabels=False)
         ui.plotly_layout(fig_risk, height=260)
@@ -361,9 +368,10 @@ elif analysis_tab == "Diversification":
 
 elif analysis_tab == "Stress tests":
     raw_data = saa.load_returns()
-    stress_returns = saa.client_returns(raw_data, currency)[0]
-    stress_results = risk.stress_test(weights, stress_returns, STRESS_EPISODES)
-    recovery = {label: risk.recovery_months(weights, stress_returns, *dates) for label, dates in STRESS_EPISODES.items()}
+    history = saa.portfolio_history(weights, saa.client_returns(raw_data, currency)[0], saa.load_sector_weights())
+    one_line = pd.Series({"Portfolio": 1.0})                                     # the portfolio as one line, for risk.py
+    stress_results = risk.stress_test(one_line, history.to_frame("Portfolio"), STRESS_EPISODES)
+    recovery = {label: risk.recovery_months(one_line, history.to_frame("Portfolio"), *dates) for label, dates in STRESS_EPISODES.items()}
     benchmark_returns, _ = backtest.benchmark_returns(raw_data, currency)
     benchmark_weights = pd.Series({backtest.BENCHMARK_ACWI: BENCHMARK_EQUITY, backtest.BENCHMARK_BOND: 1 - BENCHMARK_EQUITY})
     benchmark_results = risk.stress_test(benchmark_weights, benchmark_returns, STRESS_EPISODES)
@@ -412,7 +420,7 @@ elif analysis_tab == "Stress tests":
     st.plotly_chart(fig_stress, width="stretch", config=ui.PLOTLY_CONFIG, alt="Losses of the portfolio and of the benchmark in past crises")
     st.caption(
         "Today's final portfolio weights, kept fixed and applied to the monthly returns of each crisis "
-        f"in {currency}. The {BENCHMARK} is {BENCHMARK_EQUITY:.0%} MSCI ACWI and {1 - BENCHMARK_EQUITY:.0%} government "
+        f"in {currency}, with the S&P 500 sector weights of the time inside US Large Cap. The {BENCHMARK} is {BENCHMARK_EQUITY:.0%} MSCI ACWI and {1 - BENCHMARK_EQUITY:.0%} government "
         "bonds 7-10Y. A historical illustration, not a forecast."
     )
 
@@ -528,8 +536,9 @@ else:
         )
         st.stop()
     raw_data = saa.load_returns()
-    as_built = saa.client_returns(raw_data, currency)[0][weights.index] @ weights
-    hedged = saa.client_returns(raw_data, currency, hedge_all=True)[0][weights.index] @ weights
+    sector_weights = saa.load_sector_weights()                                    # the S&P 500 of the time, as on the Portfolio page
+    as_built = saa.portfolio_history(weights, saa.client_returns(raw_data, currency)[0], sector_weights)
+    hedged = saa.portfolio_history(weights, saa.client_returns(raw_data, currency, hedge_all=True)[0], sector_weights)
     in_own_currency = weights[[saa.LOCAL_BONDS[currency], saa.HEDGED_LINE]].sum()   # local bonds and hedged Treasuries
     exposed = 1 - in_own_currency
     vol = {"As built": as_built.std() * np.sqrt(12), "Fully hedged": hedged.std() * np.sqrt(12)}
@@ -592,11 +601,11 @@ else:
     else:
         volatility_phrase = "increased its volatility"
     st.markdown(
-        f"<div class='currency-conclusion'>Over the historical period, USD exposure {return_phrase} while {volatility_phrase}.</div>",
+        f"<div class='currency-conclusion'>Over the historical period, USD exposure {return_phrase} and {volatility_phrase}.</div>",
         unsafe_allow_html=True,
     )
     st.caption(
-        f"Today's weights applied to the monthly returns since {as_built.index[0]} (not a backtest). Hedging a line in "
+        f"Today's weights applied to the monthly returns since {as_built.index[0]}, with the S&P 500 sector weights of the time (not a backtest). Hedging a line in "
         f"dollars for one month earns the gap between the {currency} and the dollar short rates (covered interest parity). "
         "Our foreign markets are measured in dollars, so this removes the risk of the dollar, not the one of the euro or "
         "the yen inside them."

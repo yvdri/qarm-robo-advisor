@@ -73,6 +73,24 @@ def loss_probability(mu_p, sigma_p, horizon_years):
     return float(norm.cdf(-mu_p * np.sqrt(horizon_years) / sigma_p))
 
 
+def compounded_outcomes(mu_p, sigma_p, horizon_years, alpha):
+    """Value after T years of 1 invested, the returns compounded: the Gaussian VaR applied to log returns.
+
+    The log of the value is normal, N(a, b^2) with a = m T and b = v sqrt(T), where m and v give one year the expected
+    return mu_p and the volatility sigma_p. Returns the expected value (1 + mu_p)^T, the values reached in the worst
+    and in the best 1 - alpha of cases (VaR and its mirror), the average value in the worst 1 - alpha of cases (ES)
+    and the probability of ending below 1. T can be an array (a chart over the years).
+    """
+    T = np.asarray(horizon_years, dtype=float)
+    v2 = np.log(1 + (sigma_p / (1 + mu_p)) ** 2)
+    a, b, z = (np.log(1 + mu_p) - v2 / 2) * T, np.sqrt(v2 * T), norm.ppf(alpha)
+    expected = (1 + mu_p) ** T
+    with np.errstate(divide="ignore", invalid="ignore"):
+        loss = np.where(b > 0, norm.cdf(-a / b), (a < 0).astype(float))
+    return {"expected": expected, "worst": np.exp(a - z * b), "best": np.exp(a + z * b),
+            "worst_average": expected * norm.cdf(-z - b) / (1 - alpha), "loss_probability": loss}
+
+
 def stress_test(x, returns, episodes):
     """Return of the portfolio x, weights kept fixed, over each episode: prod_t (1 + x' R_t) - 1.
 

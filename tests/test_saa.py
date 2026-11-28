@@ -210,3 +210,31 @@ def test_the_crisis_stats_use_the_crisis_windows_of_risk():
     res = saa.build_saa("EUR")
     for label, (start, end) in risk.CRISES.items():
         assert np.allclose(res["stats"][label], (1 + res["history"].loc[start:end]).prod() - 1)
+
+
+@pytest.mark.parametrize("cur", saa.CURRENCIES)
+def test_portfolio_history_of_the_saa_is_the_history_of_the_portfolio_page(cur):
+    res = saa.build_saa(cur)
+    R, _ = saa.client_returns(saa.load_returns(), cur)
+    for profile in saa.PROFILES:
+        x = res["held_weights"].loc[profile, R.columns]
+        assert np.allclose(saa.portfolio_history(x, R, saa.load_sector_weights()), res["history"][profile])
+
+
+def test_portfolio_history_keeps_the_tilt_of_a_sector_view():
+    """Twice its S&P 500 weight in Information Technology today: twice its weight of the time in every month."""
+    res = saa.build_saa("USD")
+    R, _ = saa.client_returns(saa.load_returns(), "USD")
+    sector_weights = saa.load_sector_weights()
+    x = res["held_weights"].loc["Balanced", R.columns].copy()
+    it, others = "US Information Technology Sector", [s for s in saa.SECTORS if s != "US Information Technology Sector"]
+    us = x[saa.SECTORS].sum()
+    x[it] *= 2
+    x[others] *= (us - x[it]) / x[others].sum()                                  # same total in the sectors
+    history = saa.portfolio_history(x, R, sector_weights)
+    month_id = pd.Period("2005-01", "M")
+    past = sector_weights.shift(1).loc[month_id]
+    tilt = past * (x[saa.SECTORS] / sector_weights.iloc[-1])
+    w = us * tilt / tilt.sum()
+    month = R.loc[month_id]
+    assert np.isclose(history.loc[month_id], month[saa.SECTORS] @ w + month[x.index.drop(saa.SECTORS)] @ x.drop(saa.SECTORS))

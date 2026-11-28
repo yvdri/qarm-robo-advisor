@@ -141,6 +141,18 @@ def history_returns(R, sector_weights):
     return by_line(R).assign(**{US_LINE: (R[SECTORS] * w).sum(axis=1)})
 
 
+# Monthly returns of a portfolio x of lines held, the 11 sectors at the S&P 500 weights of the time (end of the previous
+# month), as history_returns does for the SAA. A sector view keeps its tilt: each sector is scaled by its weight in x
+# over its S&P 500 weight of today, and the sectors keep their total weight in x
+def portfolio_history(x, R, sector_weights):
+    today = sector_weights.iloc[-1][SECTORS]
+    tilt = (x[SECTORS] / today.where(today > 0)).fillna(0.0)
+    w = sector_weights.shift(1).reindex(R.index)[SECTORS] * tilt
+    w = w.div(w.sum(axis=1), axis=0) * x[SECTORS].sum()
+    others = x.drop(SECTORS)
+    return (R[SECTORS] * w).sum(axis=1) + R[others.index] @ others
+
+
 def build_saa(cur, data=None, sector_weights=None, include_crisis_stats=True, exclude=()):
     exclude = tuple(exclude)
     check_exclusions(exclude)
