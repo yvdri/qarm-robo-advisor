@@ -1,7 +1,7 @@
 """Risk of a portfolio: contributions, diversification, VaR/ES, probability of loss, stress tests (LN5, LN6).
 
 The only copy of these formulas: saa.py, black_litterman.py and backtest.py import them. Weights x add up to 1
-(the portfolio is fully invested), all figures are annualised. Worked by hand in notebooks/05_analyses.ipynb.
+(the portfolio is fully invested), all figures are annualised. Worked by hand in notebooks/04_analyses.ipynb.
 """
 
 import numpy as np

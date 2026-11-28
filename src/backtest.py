@@ -7,7 +7,7 @@ At each rebalancing date t (every 3 months, after a first window of 60 months):
 Between two dates the weights drift with the returns. Net return of month t+1: x_t' R_t+1 + (1 - 1'x_t) r_t+1 - cost.
 
 The client's views cannot be replayed: they did not hold them in the past. A strategy is a function
-(estimation returns, estimation cash returns) -> weights. Worked by hand in notebooks/05_analyses.ipynb.
+(estimation returns, estimation cash returns) -> weights. Worked by hand in notebooks/04_analyses.ipynb.
 """
 
 import numpy as np

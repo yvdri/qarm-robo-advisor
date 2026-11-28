@@ -1,7 +1,7 @@
 """Final portfolio: the best one for the new expected returns, with some limits (see solve_QP).
 
 It has the same risk aversion as the SAA, so without views we get the SAA back. Why it stays fully invested and why the
-tracking error is a limit are explained in notebooks/04_black_litterman.ipynb, section "Where our choices come from".
+tracking error is a limit are explained in notebooks/03_black_litterman.ipynb, section "Where our choices come from".
 """
 
 import numpy as np

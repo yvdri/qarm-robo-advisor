@@ -31,7 +31,7 @@ Datastream / SNB / ECB / MacroMicro → monthly returns → returns in the clien
     → VaR / ES, diversification, stress tests, backtest          src/risk.py, src/backtest.py
 ```
 
-Each step is worked by hand and checked against `src/` in a notebook: `03_saa`, `04_black_litterman`, `05_analyses`.
+Each step is worked by hand and checked against `src/` in a notebook: `02_saa`, `03_black_litterman`, `04_analyses`.
 
 ## Client journey
 
@@ -61,7 +61,7 @@ Checks: the S&P 500 TR gives the October 2026 return and the 10-year annualised 
 
 ## SAA: risk budgeting
 
-`src/saa.py`, step by step in `notebooks/03_saa.ipynb`. All figures are annualised (μ × 12, Σ × 12).
+`src/saa.py`, step by step in `notebooks/02_saa.ipynb`. All figures are annualised (μ × 12, Σ × 12).
 
 1. **Lines.** US large caps (held through the 11 S&P 500 sectors and shown as one line), Europe, Japan, emerging markets, US small caps, US Treasuries 7-10Y, US IG corporate, US high yield, gold, commodities, global real estate; plus the local 7-10Y government bonds for a CHF or EUR client.
 2. **Covariance.** Ledoit-Wolf shrinkage towards the constant-correlation matrix (LN3).
@@ -84,7 +84,7 @@ Checks: the S&P 500 TR gives the October 2026 return and the 10-year annualised 
 
 ## TAA: Black-Litterman
 
-`src/black_litterman.py` and `src/optimization.py`, step by step in `notebooks/04_black_litterman.ipynb`, with the names and tools of lab LN4 (`implied_phi`, `implied_mu`, `gamma_matrix`, `QP`, `minimize`).
+`src/black_litterman.py` and `src/optimization.py`, step by step in `notebooks/03_black_litterman.ipynb`, with the names and tools of lab LN4 (`implied_phi`, `implied_mu`, `gamma_matrix`, `QP`, `minimize`).
 
 1. **Prior.** The SAA is assumed optimal: `implied_mu = rf + SR_x0 · Σ x0 / σ(x0)`, with `SR_x0` the historical Sharpe ratio of the SAA.
 2. **Views.** A row of `P` is basket A minus basket B (a class is its lines, US Large Cap its 11 sectors), so it adds up to 0. B must be held by the portfolio (no short selling).
@@ -95,7 +95,7 @@ Checks: the S&P 500 TR gives the October 2026 return and the 10-year annualised 
 
 ## Analyses and backtest
 
-`src/risk.py` and `src/backtest.py`, step by step in `notebooks/05_analyses.ipynb`.
+`src/risk.py` and `src/backtest.py`, step by step in `notebooks/04_analyses.ipynb`.
 
 - **Gaussian VaR, ES and probability of loss** (LN6) with `μ_p = xᵀμ̄` and `σ_p = √(xᵀΣx)`, over the client's horizon; the notebook compares them with the historical figures.
 - **Diversification** (LN5, LN6): risk contributions, diversification ratio, concentration index of the risk.
@@ -129,7 +129,7 @@ qarm-robo-advisor/
 │   └── backtest.py         # rolling backtest and benchmark of each profile
 ├── data/raw/, data/clean/  # raw files as downloaded, clean monthly files
 ├── scripts/                # download_rates.py, build_clean_data.py (run by hand)
-├── notebooks/              # 01 data analysis, 03 SAA, 04 Black-Litterman, 05 analyses
+├── notebooks/              # 01 data analysis, 02 SAA, 03 Black-Litterman, 04 analyses
 └── tests/                  # tests of the engine and of the pages (pytest)
 ```
 

@@ -4,7 +4,7 @@ We start from the SAA and work out the returns it assumes, mix them with the vie
 and look for the portfolio that fits them without moving too far from the SAA. build_taa runs all of this.
 
 The choices that are ours (baskets, Q, omega, the tracking-error limit, fully invested, relative views only) are
-explained in notebooks/04_black_litterman.ipynb, section "Where our choices come from". No Streamlit in this file.
+explained in notebooks/03_black_litterman.ipynb, section "Where our choices come from". No Streamlit in this file.
 """
 
 from typing import NamedTuple

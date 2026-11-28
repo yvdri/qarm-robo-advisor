@@ -1,4 +1,4 @@
-"""SAA by risk budgeting: same steps as notebooks/03_saa.ipynb (see it for the explanations).
+"""SAA by risk budgeting: same steps as notebooks/02_saa.ipynb (see it for the explanations).
 
 Fixed risk budgets on 4 asset classes per profile (LN5, LN6), fully invested: the volatility of each profile follows from
 its budgets, it is not a target. The 11 S&P 500 sectors are held, but every result shows them as one line
