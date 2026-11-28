@@ -6,7 +6,7 @@ import pytest
 from streamlit.testing.v1 import AppTest
 
 from src import black_litterman as bl
-from src import profile, saa
+from src import profile, risk, saa
 
 PAGES = Path(__file__).resolve().parents[1] / "app_pages"
 
@@ -163,3 +163,10 @@ def test_pages_without_a_profile_send_the_client_to_the_questionnaire():
         at.run()
         assert not at.exception, name
         assert at.info, name
+
+
+def test_the_history_screen_names_the_three_crises():
+    at = run_page("3_Portfolio.py", portfolio_screen=2)
+    assert not at.exception
+    labels = [metric.label for metric in at.metric]
+    assert labels[0] == "100 CHF invested in Nov 2001" and labels[-3:] == list(risk.CRISES)

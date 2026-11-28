@@ -8,6 +8,14 @@ import numpy as np
 import pandas as pd
 from scipy.stats import norm
 
+# The three crises of the site, first and last month included: from the month-end peak of world equities to their trough.
+# 2022 is the calendar year: for a CHF or EUR client the loss went on after the September trough, as the dollar fell
+CRISES = {
+    "Global Financial Crisis": ("2007-11", "2009-02"),
+    "COVID-19": ("2020-02", "2020-03"),
+    "2022 Market Downturn": ("2022-01", "2022-12"),
+}
+
 
 def portfolio_vol(x, Sigma):
     """sigma(x) = sqrt(x' Sigma x)."""

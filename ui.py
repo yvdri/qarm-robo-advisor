@@ -105,6 +105,13 @@ def portfolio_figures(taa, has_views):
                 f"from {vol['SAA']:.1%} to {vol['With views']:.1%} a year.")
 
 
+CRISIS_TEXT = {   # shown under each crisis, on the Portfolio and Analyses pages (dates: risk.CRISES)
+    "Global Financial Crisis": "Nov 2007 to Feb 2009 · the banking crisis",
+    "COVID-19": "Feb to Mar 2020 · the pandemic crash",
+    "2022 Market Downturn": "Jan to Dec 2022 · inflation and rate hikes: stocks and bonds fell together",
+}
+
+
 def require_profile():
     """Pages after the questionnaire: send the client back to it until a profile is chosen."""
     if "profile" not in st.session_state or "currency" not in st.session_state:

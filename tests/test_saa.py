@@ -151,7 +151,7 @@ def test_crisis_stats_flag_preserves_default_results_and_weights():
         "realised vol",
         "max drawdown",
     ]
-    assert not {"2008", "March 2020", "2022"} & set(without_crisis_stats["stats"].columns)
+    assert not set(risk.CRISES) & set(without_crisis_stats["stats"].columns)
 
 
 @pytest.mark.parametrize("cur", saa.CURRENCIES)
@@ -203,3 +203,10 @@ def test_hedge_all_hedges_every_line_in_dollars_and_nothing_else():
     assert np.allclose(R[saa.USD_LINES], data[saa.USD_LINES].add(cash - data[saa.CASH["USD"]], axis=0))
     assert np.allclose(R[saa.LOCAL_BONDS["CHF"]], data[saa.LOCAL_BONDS["CHF"]])
     assert np.allclose(saa.client_returns(data, "USD", hedge_all=True)[0], saa.client_returns(data, "USD")[0])
+
+
+def test_the_crisis_stats_use_the_crisis_windows_of_risk():
+    """The Portfolio page and the stress tests of the Analyses page show the same three crises, over the same months."""
+    res = saa.build_saa("EUR")
+    for label, (start, end) in risk.CRISES.items():
+        assert np.allclose(res["stats"][label], (1 + res["history"].loc[start:end]).prod() - 1)

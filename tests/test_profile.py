@@ -63,6 +63,6 @@ def test_no_reason_is_shown_when_no_cap_binds():
 def test_the_loss_caps_match_the_2008_losses_of_the_saa():
     """A profile is allowed only if its SAA lost less in 2008 than the largest loss the client accepts."""
     data = saa.load_returns()
-    worst = pd.concat([saa.build_saa(cur, data)["stats"]["2008"] for cur in saa.CURRENCIES], axis=1).min(axis=1)
+    worst = pd.concat([(1 + saa.build_saa(cur, data)["history"].loc["2008"]).prod() - 1 for cur in saa.CURRENCIES], axis=1).min(axis=1)
     assert -worst["Conservative"] < 0.15 < -worst["Balanced"] < 0.25 < -worst["Dynamic"]
 

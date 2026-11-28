@@ -265,8 +265,9 @@ else:
     final = wealth.iloc[-1]
 
     c1, c2, c3, c4 = st.columns(4)
-    c1.metric("Final portfolio value", f"{final:.0f} {currency}",
-              help=f"Value in {currency} of 100 invested in November 2001, using today's strategic allocation.")
+    c1.metric(f"100 {currency} invested in Nov 2001", f"{final:.0f} {currency}", f"×{final / 100:.1f} by Oct 2026",
+              delta_color="off", delta_arrow="off",
+              help=f"Value in Oct 2026 of 100 {currency} invested in Nov 2001, with today's strategic allocation.")
     c2.metric("Annualised return", f"{100 * stats['annualised return']:.1f}%")
     c3.metric("Historical volatility", f"{100 * stats['realised vol']:.1f}%")
     c4.metric("Max drawdown", f"{100 * stats['max drawdown']:.1f}%")
@@ -282,10 +283,10 @@ else:
     fig.update_yaxes(range=[0.9 * wealth.min(), 1.05 * wealth.max()], fixedrange=True)
     st.plotly_chart(fig, width="stretch", config=ui.PLOTLY_CONFIG)
 
-    s1, s2, s3 = st.columns(3)
-    s1.metric("2008", f"{100 * stats['2008']:.1f}%")
-    s2.metric("March 2020", f"{100 * stats['March 2020']:.1f}%")
-    s3.metric("2022", f"{100 * stats['2022']:.1f}%")
+    st.subheader("Three crises, with today's allocation")
+    for column, label in zip(st.columns(len(ui.CRISIS_TEXT)), ui.CRISIS_TEXT):
+        column.metric(label, f"{100 * stats[label]:.1f}%")
+        column.caption(ui.CRISIS_TEXT[label])
     hedging = "" if currency == "USD" else ", with the US Treasuries hedged and the other dollar lines not hedged"
     st.caption(f"Today's strategic weights applied to past returns (2001-11 → 2026-10), in your reference currency{hedging}. "
                "This is an illustration, not an out-of-sample backtest: these weights were not known at the time.")

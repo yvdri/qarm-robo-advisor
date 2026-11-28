@@ -186,11 +186,7 @@ def build_saa(cur, data=None, sector_weights=None, include_crisis_stats=True, ex
         "max drawdown": history.apply(risk.max_drawdown),
     }
     if include_crisis_stats:
-        stats_data.update({
-            "2008": (1 + history.loc["2008"]).prod() - 1,
-            "March 2020": history.loc[pd.Period("2020-03", "M")],
-            "2022": (1 + history.loc["2022"]).prod() - 1,
-        })
+        stats_data.update({label: (1 + history.loc[start:end]).prod() - 1 for label, (start, end) in risk.CRISES.items()})
     stats = pd.DataFrame(stats_data)
 
     return {

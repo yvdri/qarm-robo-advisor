@@ -24,16 +24,8 @@ AMOUNT = 100                                                 # every figure is s
 HORIZONS = [1, 2, 3, 5, 7, 10, 15, 20]
 FIRST_HORIZON = {"In less than 3 years": 2, "In 3 to 7 years": 5, "In more than 7 years": 10}   # answer of the questionnaire
 CHANCES = {"95%": 0.95, "99%": 0.99}  # confidence level of the VaR and ES
-STRESS_EPISODES = {
-    "Global Financial Crisis": ("2007-10", "2009-02"),
-    "COVID-19": ("2020-02", "2020-03"),
-    "2022 Market Downturn": ("2022-01", "2022-12"),
-}
-STRESS_DESCRIPTIONS = {
-    "Global Financial Crisis": "Oct 2007 to Feb 2009",
-    "COVID-19": "Feb 2020 to Mar 2020",
-    "2022 Market Downturn": "Jan 2022 to Dec 2022",
-}
+STRESS_EPISODES = risk.CRISES                                # the same three crises as on the Portfolio page
+STRESS_DESCRIPTIONS = ui.CRISIS_TEXT
 BENCHMARK = backtest.benchmark_name(profile)
 BENCHMARK_EQUITY = backtest.BENCHMARK_EQUITY[profile]
 
