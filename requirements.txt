@@ -10,4 +10,4 @@ plotly==7.1.0
 numpy==2.4.6
 pandas==3.1.1
 scipy==1.17.1
-PyPortfolioOpt==1.6.0   # Ledoit-Wolf shrinkage (constant correlation), see docs/METHODOLOGY.md section 0
+PyPortfolioOpt==1.6.0   # Ledoit-Wolf shrinkage (constant correlation)

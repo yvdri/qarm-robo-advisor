@@ -1,4 +1,4 @@
-"""Invariant tests for src/risk.py (docs/METHODOLOGY.md, "Tests de cohérence")."""
+"""Tests of src/risk.py."""
 
 import numpy as np
 import pandas as pd

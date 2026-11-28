@@ -1,4 +1,4 @@
-"""Tests for src/profile.py: questionnaire -> recommended profile."""
+"""Tests of src/profile.py: questionnaire -> recommended profile."""
 
 import pandas as pd
 

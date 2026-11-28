@@ -1,4 +1,4 @@
-"""Invariant tests for src/backtest.py (docs/METHODOLOGY.md, "Tests de cohérence")."""
+"""Tests of src/backtest.py."""
 
 import numpy as np
 import pandas as pd

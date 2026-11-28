@@ -1,4 +1,4 @@
-"""Tests for src/saa.py: the SAA must give back the target portfolios, in every currency."""
+"""Tests of src/saa.py: risk budgeting, currencies, hedging and exclusions."""
 
 import numpy as np
 import pandas as pd
